@@ -99,6 +99,7 @@ pub mod userdata;
 mod vndb;
 pub mod web_downloads;
 mod windows_files;
+pub mod windows_sandbox;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -196,6 +197,7 @@ pub use web_downloads::{
     WebDownloadSnapshot, WebDownloadState,
 };
 pub use windows_files::{can_open_windows_files_by_default, opens_windows_files};
+pub use windows_sandbox::SandboxStatus as WindowsSandboxStatus;
 
 /// Whether a store's library refresh reads only this computer while Irori
 /// works offline: these stores read local files and leave their network
