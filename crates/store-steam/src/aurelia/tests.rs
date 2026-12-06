@@ -115,10 +115,96 @@ esac
     #[cfg(windows)]
     {
         let path = dir.join("aurelia.cmd");
-        let script = format!(
-            "@echo off\r\necho %*>>\"{log}\"\r\nif \"%1\"==\"--json\" shift\r\nif \"%1\"==\"capabilities\" (echo {{\"version\":\"0.5.0\",\"schema\":1,\"features\":[\"result.schema\"],\"events\":[\"progress\",\"result\"]}} & exit /b 0)\r\nif \"%1\"==\"list\" (echo [{{\"app_id\":620,\"name\":\"Portal 2\",\"is_installed\":true,\"install_path\":\"C:/Games/Portal 2\",\"update_available\":true,\"active_branch\":\"public\",\"is_owned\":true}}] & exit /b 0)\r\nif \"%1\"==\"info\" (echo {{\"app_id\":620,\"name\":\"Portal 2\",\"categories\":[\"Single-player\",\"Steam Workshop\"],\"genres\":[\"Action\"]}} & exit /b 0)\r\nif \"%1\"==\"install\" (if \"%2\"==\"--dry-run\" (echo {{\"app_id\":620,\"platform\":\"windows\",\"download_size\":1048576,\"disk_size\":2097152,\"depot_count\":2,\"languages\":[\"english\",\"french\"],\"default_language\":\"english\"}} & exit /b 0) else (echo {{\"event\":\"result\",\"schema\":1,\"app_id\":620,\"status\":\"installed\"}} & exit /b 0))\r\nif \"%1\"==\"update\" (if \"%2\"==\"\" (echo {{\"updates\":[{{\"app_id\":620,\"name\":\"Portal 2\",\"active_branch\":\"public\"}}]}} & exit /b 0) else (echo {{\"event\":\"result\",\"schema\":1,\"app_id\":620,\"status\":\"updated\"}} & exit /b 0))\r\nif \"%1\"==\"verify\" (echo {{\"event\":\"result\",\"schema\":1,\"app_id\":620,\"status\":\"ok\"}} & exit /b 0)\r\nif \"%1\"==\"uninstall\" (echo {{\"app_id\":620,\"status\":\"uninstalled\"}} & exit /b 0)\r\nif \"%1\"==\"cloud\" (if \"%3\"==\"999\" (echo {{\"app_id\":999,\"direction\":\"both\",\"remote_root\":\"/saves\",\"status\":\"conflicts\",\"downloaded\":[],\"uploaded\":[],\"conflicts\":[{{\"filename\":\"slot1.sav\",\"local_path\":\"/saves/slot1.sav\",\"local_size\":100,\"local_timestamp\":1700000100,\"cloud_size\":120,\"cloud_timestamp\":1700000200}}],\"skipped\":[],\"failed\":[]}} & exit /b 0) else (echo {{\"app_id\":620,\"direction\":\"down\",\"remote_root\":\"/saves\",\"status\":\"ok\",\"downloaded\":[\"save1.sav\"],\"uploaded\":[],\"conflicts\":[],\"skipped\":[],\"failed\":[]}} & exit /b 0))\r\nif \"%1\"==\"workshop\" (if \"%2\"==\"browse\" (echo {{\"app_id\":620,\"total\":1,\"next_cursor\":\"NEXT\",\"items\":[{{\"id\":123456,\"app_id\":620,\"creator\":76561198000000001,\"title\":\"Aperture Enhanced\",\"file_size\":4096,\"preview_url\":\"https://steamstatic.com/preview.jpg\",\"short_description\":\"HD textures\",\"creator_name\":\"Chell\",\"subscriptions\":500,\"lifetime_subscriptions\":1200,\"votes_up\":90,\"votes_down\":5,\"vote_score\":0.95,\"tags\":[\"Textures\"]}}]}} & exit /b 0) & if \"%2\"==\"info\" (echo [{{\"id\":123456,\"app_id\":620,\"title\":\"Aperture Enhanced\",\"file_size\":4096,\"creator_name\":\"Chell\",\"subscriptions\":500}}] & exit /b 0) & if \"%2\"==\"list\" (echo [{{\"id\":123456,\"app_id\":620,\"title\":\"Aperture Enhanced\",\"file_size\":4096,\"creator_name\":\"Chell\",\"subscriptions\":500}}] & exit /b 0) & if \"%2\"==\"subscribe\" (echo {{\"subscribed\":[123456],\"installed\":true}} & exit /b 0) & if \"%2\"==\"unsubscribe\" (echo {{\"unsubscribed\":[123456]}} & exit /b 0) & if \"%2\"==\"install\" (echo {{\"event\":\"result\",\"schema\":1,\"id\":123456,\"app_id\":620,\"status\":\"installed\"}} & exit /b 0) & if \"%2\"==\"uninstall\" (echo {{\"uninstalled\":[123456]}} & exit /b 0) & if \"%2\"==\"status\" (echo {{\"app_id\":620,\"items\":[{{\"id\":123456,\"title\":\"Aperture Enhanced\",\"installed\":true,\"subscribed\":true,\"update_available\":false}}]}} & exit /b 0))\r\nexit /b 1\r\n",
-            log = log_file.display()
-        );
+        let log_line = format!(r#">>"{}" echo %*"#, log_file.display());
+        let lines = [
+            "@echo off",
+            log_line.as_str(),
+            r#"if "%~1"=="--json" shift"#,
+            r#"if "%~1"=="capabilities" goto :capabilities"#,
+            r#"if "%~1"=="list" goto :list"#,
+            r#"if "%~1"=="info" goto :info"#,
+            r#"if "%~1"=="install" goto :install"#,
+            r#"if "%~1"=="update" goto :update"#,
+            r#"if "%~1"=="verify" goto :verify"#,
+            r#"if "%~1"=="uninstall" goto :uninstall"#,
+            r#"if "%~1"=="cloud" goto :cloud"#,
+            r#"if "%~1"=="workshop" goto :workshop"#,
+            r#"1>&2 echo {"error":"unknown command"}"#,
+            "exit /b 1",
+            ":capabilities",
+            r#"echo {"version":"0.5.0","schema":1,"features":["result.schema"],"events":["progress","result"]}"#,
+            "exit /b 0",
+            ":list",
+            r#"echo [{"app_id":620,"name":"Portal 2","is_installed":true,"install_path":"C:/Games/Portal 2","update_available":true,"active_branch":"public","is_owned":true}]"#,
+            "exit /b 0",
+            ":info",
+            r#"echo {"app_id":620,"name":"Portal 2","categories":["Single-player","Steam Workshop"],"genres":["Action"]}"#,
+            "exit /b 0",
+            ":install",
+            r#"if "%~2"=="--dry-run" goto :install_dry"#,
+            r#"1>&2 echo {"event":"progress","state":"downloading","bytes_downloaded":524288,"total_bytes":1048576,"percent":50.0,"speed_bps":262144,"eta_seconds":2}"#,
+            r#"echo {"event":"result","schema":1,"app_id":620,"status":"installed"}"#,
+            "exit /b 0",
+            ":install_dry",
+            r#"echo {"app_id":620,"platform":"windows","download_size":1048576,"disk_size":2097152,"depot_count":2,"languages":["english","french"],"default_language":"english"}"#,
+            "exit /b 0",
+            ":update",
+            r#"if "%~2"=="" goto :update_list"#,
+            r#"1>&2 echo {"event":"progress","state":"downloading","bytes_downloaded":1024,"total_bytes":1024,"percent":100.0}"#,
+            r#"echo {"event":"result","schema":1,"app_id":620,"status":"updated"}"#,
+            "exit /b 0",
+            ":update_list",
+            r#"echo {"updates":[{"app_id":620,"name":"Portal 2","active_branch":"public"}]}"#,
+            "exit /b 0",
+            ":verify",
+            r#"1>&2 echo {"event":"progress","state":"verifying","bytes_downloaded":100,"total_bytes":100,"percent":100.0}"#,
+            r#"echo {"event":"result","schema":1,"app_id":620,"status":"ok"}"#,
+            "exit /b 0",
+            ":uninstall",
+            r#"echo {"app_id":620,"status":"uninstalled"}"#,
+            "exit /b 0",
+            ":cloud",
+            r#"if "%~3"=="999" goto :cloud_conflict"#,
+            r#"echo {"app_id":620,"direction":"down","remote_root":"/saves","status":"ok","downloaded":["save1.sav"],"uploaded":[],"conflicts":[],"skipped":[],"failed":[]}"#,
+            "exit /b 0",
+            ":cloud_conflict",
+            r#"echo {"app_id":999,"direction":"both","remote_root":"/saves","status":"conflicts","downloaded":[],"uploaded":[],"conflicts":[{"filename":"slot1.sav","local_path":"/saves/slot1.sav","local_size":100,"local_timestamp":1700000100,"cloud_size":120,"cloud_timestamp":1700000200}],"skipped":[],"failed":[]}"#,
+            "exit /b 0",
+            ":workshop",
+            r#"if "%~2"=="browse" goto :ws_browse"#,
+            r#"if "%~2"=="info" goto :ws_info"#,
+            r#"if "%~2"=="list" goto :ws_info"#,
+            r#"if "%~2"=="subscribe" goto :ws_subscribe"#,
+            r#"if "%~2"=="unsubscribe" goto :ws_unsubscribe"#,
+            r#"if "%~2"=="install" goto :ws_install"#,
+            r#"if "%~2"=="uninstall" goto :ws_uninstall"#,
+            r#"if "%~2"=="status" goto :ws_status"#,
+            r#"1>&2 echo {"error":"unknown workshop subcommand"}"#,
+            "exit /b 1",
+            ":ws_browse",
+            r#"echo {"app_id":620,"total":1,"next_cursor":"NEXT","items":[{"id":123456,"app_id":620,"creator":76561198000000001,"title":"Aperture Enhanced","file_size":4096,"preview_url":"https://steamstatic.com/preview.jpg","short_description":"HD textures","creator_name":"Chell","subscriptions":500,"lifetime_subscriptions":1200,"votes_up":90,"votes_down":5,"vote_score":0.95,"tags":["Textures"]}]}"#,
+            "exit /b 0",
+            ":ws_info",
+            r#"echo [{"id":123456,"app_id":620,"title":"Aperture Enhanced","file_size":4096,"creator_name":"Chell","subscriptions":500}]"#,
+            "exit /b 0",
+            ":ws_subscribe",
+            r#"echo {"subscribed":[123456],"installed":true}"#,
+            "exit /b 0",
+            ":ws_unsubscribe",
+            r#"echo {"unsubscribed":[123456]}"#,
+            "exit /b 0",
+            ":ws_install",
+            r#"echo {"event":"result","schema":1,"id":123456,"app_id":620,"status":"installed"}"#,
+            "exit /b 0",
+            ":ws_uninstall",
+            r#"echo {"uninstalled":[123456]}"#,
+            "exit /b 0",
+            ":ws_status",
+            r#"echo {"app_id":620,"items":[{"id":123456,"title":"Aperture Enhanced","installed":true,"subscribed":true,"update_available":false}]}"#,
+            "exit /b 0",
+        ];
+        let mut script = lines.join("\r\n");
+        script.push_str("\r\n");
         std::fs::write(&path, script).unwrap();
         path
     }
@@ -378,7 +464,6 @@ async fn cli_wrapper_parses_all_json_commands_and_streams_progress() {
         )
         .await
         .unwrap();
-    #[cfg(unix)]
     assert!(
         seen_progress
             .lock()

@@ -138,15 +138,11 @@ impl SteamStore {
     /// AreWeAntiCheatYet data; fetches Steam store `app_details` if VAC status
     /// is not yet cached and Irori is online.
     pub(crate) async fn check_aurelia_launch_safety(&self, game: &GameInfo) -> AureliaLaunchGuard {
-        let mut has_vac = game.has_vac
-            || self
-                .details
-                .lock()
-                .get(&game.app_name)
-                .is_some_and(|e| e.has_vac);
+        let cached = self.details.lock().get(&game.app_name);
+        let mut has_vac = game.has_vac || cached.as_ref().is_some_and(|e| e.has_vac);
 
         if !has_vac
-            && !self.details.lock().contains_key(&game.app_name)
+            && cached.is_none()
             && !irori_core::net::working_offline()
             && let Ok(extra) = self.extra_info(&game.app_name).await
         {
