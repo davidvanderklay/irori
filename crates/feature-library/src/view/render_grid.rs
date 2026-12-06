@@ -586,11 +586,14 @@ impl LibraryView {
             .then(|| {
                 let lib = models(cx).library.read(cx);
                 let minutes = lib.playtime_minutes(&id);
-                let added = game
-                    .date_added
-                    .clone()
-                    .or_else(|| lib.user.first_seen.get(&key).cloned());
                 let sort = self.filters.read(cx).filter().sort;
+                let added = (sort == irori_services::LibrarySort::DateAdded)
+                    .then(|| {
+                        game.date_added
+                            .as_deref()
+                            .or_else(|| lib.user.first_seen.get(&key).map(String::as_str))
+                    })
+                    .flatten();
                 let backlog = self.frame.groups.first().is_some_and(|g| {
                     matches!(g.kind, GroupKind::Status(_) | GroupKind::Playtime(_))
                 });
@@ -599,7 +602,7 @@ impl LibraryView {
                     game,
                     minutes,
                     lib.last_played(&id),
-                    added.as_deref(),
+                    added,
                     crate::format::now(),
                 )
                 .or_else(|| {
