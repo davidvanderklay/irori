@@ -127,9 +127,9 @@ mod launch_tests {
             no_home: false,
         };
         let off = SandboxSettings::default();
-        let linux = cfg!(target_os = "linux");
+        let supported = cfg!(any(target_os = "linux", windows));
         let windows_game = launch_sandbox(Runner::Gog, InstallPlatform::Windows, false, on);
-        assert_eq!(windows_game, if linux { on } else { off });
+        assert_eq!(windows_game, if supported { on } else { off });
         // ROMs, launchers' games, Steam's and web apps keep starting.
         for runner in [Runner::Emulation, Runner::Launchers, Runner::Steam] {
             assert_eq!(

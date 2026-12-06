@@ -124,7 +124,7 @@ pub fn system() -> Option<Arc<dyn SandboxSystem>> {
 #[derive(Clone, Default)]
 pub struct SandboxJob {
     #[cfg(windows)]
-    pub(super) inner: Option<Arc<windows::OwnedHandle>>,
+    inner: Option<Arc<windows::OwnedHandle>>,
 }
 
 impl fmt::Debug for SandboxJob {

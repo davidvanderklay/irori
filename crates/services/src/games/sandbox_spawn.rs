@@ -11,7 +11,7 @@ use crate::windows_sandbox::{SandboxFirewallGuard, SandboxJob};
 
 /// Running game process, either spawned normally or under `irori-sandbox`.
 pub(super) enum LaunchedChild {
-    Regular(tokio::process::Child),
+    Regular(Box<tokio::process::Child>),
     #[cfg(windows)]
     WindowsSandbox(crate::windows_sandbox::SandboxedChild),
 }
@@ -106,7 +106,7 @@ pub(super) async fn spawn_game(
     let pid = child.id().context("game exited immediately")?;
     Ok(SpawnedGame {
         pid,
-        child: LaunchedChild::Regular(child),
+        child: LaunchedChild::Regular(Box::new(child)),
         sandbox_job: None,
         firewall: None,
     })

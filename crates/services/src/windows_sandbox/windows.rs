@@ -151,10 +151,12 @@ impl SandboxSystem for SystemSandbox {
             // SAFETY: `buf` was allocated by `NetUserGetInfo`.
             unsafe { NetApiBufferFree(buf.cast()) };
         }
-        match status {
-            NERR_Success => Ok(true),
-            NERR_UserNotFound => Ok(false),
-            code => bail!("Could not query Windows sandbox account (error {code})"),
+        if status == NERR_Success {
+            Ok(true)
+        } else if status == NERR_UserNotFound {
+            Ok(false)
+        } else {
+            bail!("Could not query Windows sandbox account (error {status})")
         }
     }
 
