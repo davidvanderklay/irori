@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "표지 파일 선택",
   "library.sideload.preview.url_action": "이미지 URL 또는 경로 붙여넣기",
   "library.sideload.quick_import": "빠른 가져오기",
-  "library.sideload.scan_folder_chip": "폴더 스캔"
+  "library.sideload.scan_folder_chip": "폴더 스캔",
+  "library.sideload.sandbox.title": "샌드박스에서 실행",
+  "library.sideload.sandbox.help": "실행 시 이 게임의 네트워크 접근이나 홈 폴더를 격리합니다.",
+  "library.sideload.sandbox.from_default": "직접 추가함 기본값에서 가져옴",
+  "library.sideload.sandbox.custom": "이 게임에 맞춤 설정됨",
+  "library.sideload.sandbox.no_network": "네트워크 차단",
+  "library.sideload.sandbox.no_home": "홈 폴더 숨기기",
+  "library.sideload.sandbox.reset": "초기화"
 }

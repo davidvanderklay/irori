@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Vybrat soubor obalu",
   "library.sideload.preview.url_action": "Vložit URL obrázku nebo cestu",
   "library.sideload.quick_import": "Rychlý import",
-  "library.sideload.scan_folder_chip": "Prohledat složku"
+  "library.sideload.scan_folder_chip": "Prohledat složku",
+  "library.sideload.sandbox.title": "Spustit v sandboxu",
+  "library.sideload.sandbox.help": "Izoluje síťový přístup této hry nebo její domovskou složku při spuštění.",
+  "library.sideload.sandbox.from_default": "Z výchozího nastavení Přidáno ručně",
+  "library.sideload.sandbox.custom": "Vlastní pro tuto hru",
+  "library.sideload.sandbox.no_network": "Blokovat síť",
+  "library.sideload.sandbox.no_home": "Skrýt domovskou složku",
+  "library.sideload.sandbox.reset": "Obnovit"
 }

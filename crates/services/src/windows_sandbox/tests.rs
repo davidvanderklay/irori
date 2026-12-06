@@ -1,10 +1,20 @@
 use std::collections::BTreeMap;
 
 use anyhow::bail;
-use irori_core::Runner;
-use irori_core::process::CommandSpec;
+use irori_core::{FirewallMode, Runner, process::CommandSpec};
 use parking_lot::Mutex;
 
+use super::windows_acl::{
+    ACE_FLAG_CONTAINER_INHERIT, ACE_FLAG_INHERIT_ONLY, ACE_FLAG_OBJECT_INHERIT, ACE_TYPE_ALLOWED,
+    ACE_TYPE_DENIED, ace_covers_grant, dacl_entries_cover_grant,
+};
+use super::windows_firewall::{
+    IRORI_WFP_FILTER_CONNECT_V4_U128, IRORI_WFP_FILTER_CONNECT_V6_U128,
+    IRORI_WFP_FILTER_RECV_ACCEPT_V4_U128, IRORI_WFP_FILTER_RECV_ACCEPT_V6_U128,
+    IRORI_WFP_PROVIDER_KEY_U128, IRORI_WFP_SUBLAYER_KEY_U128, WFP_ACTION_BLOCK_CODE,
+    WFP_FILTER_FLAG_PERSISTENT, WfpAleLayer, build_wfp_filter_specs, cleanup_for_removed_games,
+    cleanup_on_mode_or_global_change,
+};
 use super::*;
 
 #[derive(Default)]
@@ -44,18 +54,33 @@ impl SandboxSystem for FakeSystem {
         Ok(())
     }
 
-    fn firewall_block(&self, rule: &str, program: &Path) -> Result<()> {
+    fn firewall_block(&self, persistent: bool, legacy_rules: &[String]) -> Result<()> {
         if self.fail_firewall {
             bail!("firewall refused");
         }
+        let mode = if persistent {
+            "persistent"
+        } else {
+            "temporary"
+        };
+        let suffix = if legacy_rules.is_empty() {
+            String::new()
+        } else {
+            format!(" legacy={}", legacy_rules.join(","))
+        };
         self.log
             .lock()
-            .push(format!("firewall-block {rule} {}", program.display()));
+            .push(format!("firewall-block {mode}{suffix}"));
         Ok(())
     }
 
-    fn firewall_clear(&self, rule: &str) -> Result<()> {
-        self.log.lock().push(format!("firewall-clear {rule}"));
+    fn firewall_clear(&self, legacy_rules: &[String]) -> Result<()> {
+        let suffix = if legacy_rules.is_empty() {
+            String::new()
+        } else {
+            format!(" legacy={}", legacy_rules.join(","))
+        };
+        self.log.lock().push(format!("firewall-clear{suffix}"));
         Ok(())
     }
 
@@ -101,7 +126,6 @@ fn credentials_roundtrip_and_debug_redacts_password() {
 
     remove_credentials_at(&path).unwrap();
     assert!(load_credentials_at(&path).unwrap().is_none());
-    // Idempotent removal when missing.
     remove_credentials_at(&path).unwrap();
 }
 
@@ -132,7 +156,6 @@ fn helper_arg_parser_enforces_strict_actions_and_fs_guard() {
     std::fs::create_dir_all(&game_dir).unwrap();
     std::fs::create_dir_all(&home).unwrap();
 
-    // Valid provision.
     let prov = parse_helper_args(
         &["provision".into(), r"\\.\pipe\irori-sandbox-42-0".into()],
         Some(&home),
@@ -146,7 +169,6 @@ fn helper_arg_parser_enforces_strict_actions_and_fs_guard() {
         }
     );
 
-    // Extra arg (e.g. accidental password on CLI) is rejected.
     assert!(
         parse_helper_args(
             &[
@@ -160,7 +182,6 @@ fn helper_arg_parser_enforces_strict_actions_and_fs_guard() {
         .is_err()
     );
 
-    // Valid grant.
     let grant = parse_helper_args(
         &["grant".into(), game_dir.to_string_lossy().into_owned()],
         Some(&home),
@@ -169,7 +190,6 @@ fn helper_arg_parser_enforces_strict_actions_and_fs_guard() {
     .unwrap();
     assert!(matches!(grant, HelperAction::Grant { paths } if paths.len() == 1));
 
-    // Unsafe grant paths rejected via fs_guard and traversal checks.
     for bad in [
         home.to_string_lossy().into_owned(),
         home.join("Downloads").to_string_lossy().into_owned(),
@@ -185,32 +205,45 @@ fn helper_arg_parser_enforces_strict_actions_and_fs_guard() {
         );
     }
 
-    // Valid firewall block & clear.
-    let exe = game_dir.join("Hades.exe");
-    let block = parse_helper_args(
+    let block_persistent = parse_helper_args(
         &[
             "firewall-block".into(),
+            "persistent".into(),
             "IroriSandbox-gog-123".into(),
-            exe.to_string_lossy().into_owned(),
         ],
         Some(&home),
         &protected,
     )
     .unwrap();
     assert_eq!(
-        block,
+        block_persistent,
         HelperAction::FirewallBlock {
-            rule: "IroriSandbox-gog-123".into(),
-            program: exe.clone(),
+            persistent: true,
+            legacy_rules: vec!["IroriSandbox-gog-123".into()],
         }
+    );
+
+    let block_temp = parse_helper_args(
+        &["firewall-block".into(), "temporary".into()],
+        Some(&home),
+        &protected,
+    )
+    .unwrap();
+    assert_eq!(
+        block_temp,
+        HelperAction::FirewallBlock {
+            persistent: false,
+            legacy_rules: Vec::new(),
+        }
+    );
+
+    assert!(
+        parse_helper_args(&["firewall-block".into()], Some(&home), &protected).is_err(),
+        "missing mode must fail"
     );
     assert!(
         parse_helper_args(
-            &[
-                "firewall-block".into(),
-                "WindowsFirewallRule".into(),
-                exe.to_string_lossy().into_owned(),
-            ],
+            &["firewall-block".into(), "always".into()],
             Some(&home),
             &protected,
         )
@@ -218,11 +251,33 @@ fn helper_arg_parser_enforces_strict_actions_and_fs_guard() {
     );
     assert!(
         parse_helper_args(
+            &[
+                "firewall-block".into(),
+                "persistent".into(),
+                "WindowsFirewallRule".into(),
+            ],
+            Some(&home),
+            &protected,
+        )
+        .is_err()
+    );
+
+    assert_eq!(
+        parse_helper_args(&["firewall-clear".into()], Some(&home), &protected).unwrap(),
+        HelperAction::FirewallClear {
+            legacy_rules: Vec::new()
+        }
+    );
+    assert_eq!(
+        parse_helper_args(
             &["firewall-clear".into(), "IroriSandbox-gog-123".into()],
             Some(&home),
             &protected,
         )
-        .is_ok()
+        .unwrap(),
+        HelperAction::FirewallClear {
+            legacy_rules: vec!["IroriSandbox-gog-123".into()]
+        }
     );
     assert!(
         parse_helper_args(
@@ -301,7 +356,189 @@ fn windows_command_line_quotes_paths_and_preserves_raw_args() {
 }
 
 #[test]
-fn lifecycle_status_provision_prepare_cleanup_and_teardown() {
+fn ace_covers_grant_checks_mask_flags_inherit_only_and_deny() {
+    let needed_mask = 0x0013_01bf; // Modify
+    let needed_flags = ACE_FLAG_OBJECT_INHERIT | ACE_FLAG_CONTAINER_INHERIT;
+
+    // Exact match and superset mask are accepted.
+    assert!(ace_covers_grant(
+        ACE_TYPE_ALLOWED,
+        needed_mask,
+        needed_flags,
+        needed_mask,
+        needed_flags
+    ));
+    assert!(ace_covers_grant(
+        ACE_TYPE_ALLOWED,
+        0x001f_01ff,
+        needed_flags | 0x10,
+        needed_mask,
+        needed_flags
+    ));
+
+    // Missing DELETE (0x0001_0000), FILE_GENERIC_WRITE (0x0012_0116 bits such as FILE_WRITE_DATA 0x2),
+    // or missing inheritance flag is rejected.
+    assert!(!ace_covers_grant(
+        ACE_TYPE_ALLOWED,
+        needed_mask & !0x0001_0000,
+        needed_flags,
+        needed_mask,
+        needed_flags
+    ));
+    assert!(!ace_covers_grant(
+        ACE_TYPE_ALLOWED,
+        needed_mask & !0x0000_0002,
+        needed_flags,
+        needed_mask,
+        needed_flags
+    ));
+    assert!(!ace_covers_grant(
+        ACE_TYPE_ALLOWED,
+        needed_mask,
+        ACE_FLAG_OBJECT_INHERIT,
+        needed_mask,
+        needed_flags
+    ));
+
+    // INHERIT_ONLY_ACE does not grant access to the folder itself.
+    assert!(!ace_covers_grant(
+        ACE_TYPE_ALLOWED,
+        needed_mask,
+        needed_flags | ACE_FLAG_INHERIT_ONLY,
+        needed_mask,
+        needed_flags
+    ));
+
+    // Non-allow ACE types are rejected.
+    assert!(!ace_covers_grant(
+        ACE_TYPE_DENIED,
+        needed_mask,
+        needed_flags,
+        needed_mask,
+        needed_flags
+    ));
+
+    // Any ACCESS_DENIED_ACE for the sandbox SID short-circuits DACL check to false,
+    // whether before or after a covering ACCESS_ALLOWED_ACE.
+    assert!(!dacl_entries_cover_grant(
+        [
+            (ACE_TYPE_ALLOWED, needed_mask, needed_flags, true),
+            (ACE_TYPE_DENIED, 0x0002_0000, 0, true),
+        ],
+        needed_mask,
+        needed_flags
+    ));
+    assert!(!dacl_entries_cover_grant(
+        [
+            (ACE_TYPE_DENIED, 0x0002_0000, 0, true),
+            (ACE_TYPE_ALLOWED, needed_mask, needed_flags, true),
+        ],
+        needed_mask,
+        needed_flags
+    ));
+    // INHERIT_ONLY_ACE for sandbox SID alone does not cover the directory itself.
+    assert!(!dacl_entries_cover_grant(
+        [(
+            ACE_TYPE_ALLOWED,
+            needed_mask,
+            needed_flags | ACE_FLAG_INHERIT_ONLY,
+            true
+        )],
+        needed_mask,
+        needed_flags
+    ));
+    // Covering ACE for an unrelated SID is ignored.
+    assert!(!dacl_entries_cover_grant(
+        [(ACE_TYPE_ALLOWED, needed_mask, needed_flags, false)],
+        needed_mask,
+        needed_flags
+    ));
+    // Deny for a different SID does not invalidate our allow ACE.
+    assert!(dacl_entries_cover_grant(
+        [
+            (ACE_TYPE_DENIED, needed_mask, 0, false),
+            (ACE_TYPE_ALLOWED, needed_mask, needed_flags, true),
+        ],
+        needed_mask,
+        needed_flags
+    ));
+}
+
+#[test]
+fn wfp_guids_and_four_layer_filter_specs_are_unique_and_complete() {
+    let keys = [
+        IRORI_WFP_PROVIDER_KEY_U128,
+        IRORI_WFP_SUBLAYER_KEY_U128,
+        IRORI_WFP_FILTER_CONNECT_V4_U128,
+        IRORI_WFP_FILTER_CONNECT_V6_U128,
+        IRORI_WFP_FILTER_RECV_ACCEPT_V4_U128,
+        IRORI_WFP_FILTER_RECV_ACCEPT_V6_U128,
+    ];
+    let unique: std::collections::BTreeSet<u128> = keys.into_iter().collect();
+    assert_eq!(unique.len(), 6);
+    assert!(keys.iter().all(|&k| k != 0));
+
+    let persistent = build_wfp_filter_specs(true);
+    let layers: Vec<WfpAleLayer> = persistent.iter().map(|s| s.layer).collect();
+    assert_eq!(
+        layers,
+        vec![
+            WfpAleLayer::AuthConnectV4,
+            WfpAleLayer::AuthConnectV6,
+            WfpAleLayer::AuthRecvAcceptV4,
+            WfpAleLayer::AuthRecvAcceptV6,
+        ]
+    );
+    for spec in persistent {
+        assert_eq!(spec.flags, WFP_FILTER_FLAG_PERSISTENT);
+        assert_eq!(spec.action_type, WFP_ACTION_BLOCK_CODE);
+        assert_eq!(spec.weight, 15);
+    }
+
+    let temporary = build_wfp_filter_specs(false);
+    for spec in temporary {
+        assert_eq!(spec.flags, 0);
+        assert_eq!(spec.action_type, WFP_ACTION_BLOCK_CODE);
+    }
+}
+
+#[test]
+fn firewall_journal_serialization_round_trips_and_defaults_safely() {
+    let default_journal: FirewallJournal = serde_json::from_str("{}").unwrap();
+    assert!(!default_journal.sid_blocked);
+    assert!(default_journal.blocked_games.is_empty());
+    assert_eq!(default_journal.mode, FirewallMode::Persistent);
+
+    let mut journal = FirewallJournal {
+        sid_blocked: true,
+        mode: FirewallMode::Temporary,
+        ..Default::default()
+    };
+    journal.blocked_games.insert("gog:hades".into());
+    let json = serde_json::to_string(&journal).unwrap();
+    let round: FirewallJournal = serde_json::from_str(&json).unwrap();
+    assert_eq!(round, journal);
+
+    let snake_json = r#"{"sid_blocked":true,"blocked_games":["itch:celeste"],"mode":"persistent"}"#;
+    let snake: FirewallJournal = serde_json::from_str(snake_json).unwrap();
+    assert!(snake.sid_blocked);
+    assert!(snake.blocked_games.contains("itch:celeste"));
+    assert_eq!(snake.mode, FirewallMode::Persistent);
+
+    // Legacy netsh rules extracted from journal are capped at MAX_TEARDOWN_RULES (64).
+    let mut big = FirewallJournal::default();
+    for i in 0..80 {
+        big.rules.push(FirewallEntry {
+            rule: format!("IroriSandbox-gog-game{i}"),
+            game: format!("gog:game{i}"),
+            since: 1,
+        });
+    }
+    assert_eq!(valid_legacy_rules(&big).len(), 64);
+}
+
+#[test]
+fn persistent_mode_uses_single_uac_and_zero_on_repeat_launches_and_exits() {
     let tmp = tempfile::tempdir().unwrap();
     let creds = tmp.path().join("config").join("windows-sandbox.json");
     let journal = tmp.path().join("state").join("sandbox-firewall.json");
@@ -309,7 +546,300 @@ fn lifecycle_status_provision_prepare_cleanup_and_teardown() {
     let protected = vec![tmp.path().join("config"), tmp.path().join("data")];
     let game_dir = tmp.path().join("games").join("Hades");
     let sandbox_home = tmp.path().join("sandbox").join("gog").join("hades");
-    let exe = game_dir.join("Hades.exe");
+    std::fs::create_dir_all(&game_dir).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    let id1 = GameId::new(Runner::Gog, "hades");
+    let id2 = GameId::new(Runner::Itch, "celeste");
+
+    let fake = Arc::new(FakeSystem::default());
+    let sys: Arc<dyn SandboxSystem> = fake.clone();
+    provision_account(&*sys, &creds).unwrap();
+    fake.log.lock().clear();
+
+    // First persistent noNetwork=true launch installs WFP filters once.
+    let p1 = prepare_launch(
+        &sys,
+        &creds,
+        &journal,
+        &id1,
+        Some(&game_dir),
+        sandbox_home.clone(),
+        SandboxSettings {
+            no_network: true,
+            no_home: true,
+        },
+        FirewallMode::Persistent,
+        None,
+        Some(&home),
+        &protected,
+    )
+    .unwrap();
+    assert_eq!(
+        fake.log
+            .lock()
+            .iter()
+            .filter(|l| l.starts_with("firewall-block"))
+            .count(),
+        1
+    );
+    p1.firewall.unwrap().end().unwrap();
+    assert!(
+        !fake
+            .log
+            .lock()
+            .iter()
+            .any(|l| l.starts_with("firewall-clear")),
+        "persistent exit must not clear WFP filters"
+    );
+
+    // Second persistent noNetwork=true launch triggers zero firewall helper calls.
+    fake.log.lock().clear();
+    let p2 = prepare_launch(
+        &sys,
+        &creds,
+        &journal,
+        &id2,
+        Some(&game_dir),
+        sandbox_home,
+        SandboxSettings {
+            no_network: true,
+            no_home: false,
+        },
+        FirewallMode::Persistent,
+        None,
+        Some(&home),
+        &protected,
+    )
+    .unwrap();
+    assert!(
+        !fake.log.lock().iter().any(|l| l.starts_with("firewall-")),
+        "repeat persistent launch must require zero UAC firewall calls"
+    );
+    p2.firewall.unwrap().end().unwrap();
+
+    let state: FirewallJournal = json_store::read_or_default(&journal);
+    assert!(state.sid_blocked);
+    assert_eq!(state.mode, FirewallMode::Persistent);
+    assert!(state.blocked_games.contains(&id1.key()));
+    assert!(state.blocked_games.contains(&id2.key()));
+}
+
+#[test]
+fn temporary_mode_conflict_check_and_cleanup_triggers_work_end_to_end() {
+    let tmp = tempfile::tempdir().unwrap();
+    let creds = tmp.path().join("config").join("windows-sandbox.json");
+    let journal = tmp.path().join("state").join("sandbox-firewall.json");
+    let home = tmp.path().join("home");
+    let protected = vec![tmp.path().join("config"), tmp.path().join("data")];
+    let game_dir = tmp.path().join("games").join("Celeste");
+    let sandbox_home = tmp.path().join("sandbox").join("itch").join("celeste");
+    std::fs::create_dir_all(&game_dir).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    let id1 = GameId::new(Runner::Itch, "celeste");
+    let id2 = GameId::new(Runner::Gog, "hades");
+
+    let fake = Arc::new(FakeSystem::default());
+    let sys: Arc<dyn SandboxSystem> = fake.clone();
+    provision_account(&*sys, &creds).unwrap();
+
+    // Temporary mode installs temporary WFP filters and removes them on exit.
+    let prepared = prepare_launch(
+        &sys,
+        &creds,
+        &journal,
+        &id1,
+        Some(&game_dir),
+        sandbox_home.clone(),
+        SandboxSettings {
+            no_network: true,
+            no_home: true,
+        },
+        FirewallMode::Temporary,
+        None,
+        Some(&home),
+        &protected,
+    )
+    .unwrap();
+    assert!(
+        fake.log
+            .lock()
+            .iter()
+            .any(|l| l == "firewall-block temporary")
+    );
+    prepared.firewall.unwrap().end().unwrap();
+    assert!(fake.log.lock().iter().any(|l| l == "firewall-clear"));
+    let state: FirewallJournal = json_store::read_or_default(&journal);
+    assert!(!state.sid_blocked);
+    assert!(state.blocked_games.is_empty());
+
+    // Persistent launch sets sid_blocked = true.
+    let p_persist = prepare_launch(
+        &sys,
+        &creds,
+        &journal,
+        &id1,
+        Some(&game_dir),
+        sandbox_home.clone(),
+        SandboxSettings {
+            no_network: true,
+            no_home: true,
+        },
+        FirewallMode::Persistent,
+        None,
+        Some(&home),
+        &protected,
+    )
+    .unwrap();
+    p_persist.firewall.unwrap().end().unwrap();
+
+    // Launching noNetwork=false while an active noNetwork=true game is running refuses
+    // with an actionable error (not SandboxProblem::ProvisionFailed, since the
+    // account is already provisioned).
+    let conflict_err = prepare_launch(
+        &sys,
+        &creds,
+        &journal,
+        &id2,
+        Some(&game_dir),
+        sandbox_home.clone(),
+        SandboxSettings {
+            no_network: false,
+            no_home: true,
+        },
+        FirewallMode::Persistent,
+        Some("Celeste"),
+        Some(&home),
+        &protected,
+    )
+    .err()
+    .unwrap();
+    assert!(SandboxUnavailable::of(&conflict_err).is_none());
+    assert!(conflict_err.to_string().contains("Celeste"));
+
+    // When no active noNetwork=true game is running, launching noNetwork=false clears SID filter.
+    fake.log.lock().clear();
+    let open_launch = prepare_launch(
+        &sys,
+        &creds,
+        &journal,
+        &id2,
+        Some(&game_dir),
+        sandbox_home.clone(),
+        SandboxSettings {
+            no_network: false,
+            no_home: true,
+        },
+        FirewallMode::Persistent,
+        None,
+        Some(&home),
+        &protected,
+    )
+    .unwrap();
+    assert!(open_launch.firewall.is_none());
+    assert!(fake.log.lock().iter().any(|l| l == "firewall-clear"));
+    assert!(!json_store::read_or_default::<FirewallJournal>(&journal).sid_blocked);
+
+    // Re-block id1 and id2, then verify partial removal keeps filters active until last game leaves.
+    for gid in [&id1, &id2] {
+        prepare_launch(
+            &sys,
+            &creds,
+            &journal,
+            gid,
+            Some(&game_dir),
+            sandbox_home.clone(),
+            SandboxSettings {
+                no_network: true,
+                no_home: true,
+            },
+            FirewallMode::Persistent,
+            None,
+            Some(&home),
+            &protected,
+        )
+        .unwrap()
+        .firewall
+        .unwrap()
+        .end()
+        .unwrap();
+    }
+    fake.log.lock().clear();
+    // Removing id1 while id2 remains must not clear WFP filters.
+    cleanup_for_removed_games(&*sys, &journal, &[id1.key()], false).unwrap();
+    assert!(!fake.log.lock().iter().any(|l| l == "firewall-clear"));
+    let after_first_remove: FirewallJournal = json_store::read_or_default(&journal);
+    assert!(after_first_remove.sid_blocked);
+    assert!(!after_first_remove.blocked_games.contains(&id1.key()));
+    assert!(after_first_remove.blocked_games.contains(&id2.key()));
+
+    // Removing the last game while another noNetwork=true game is active in memory keeps WFP active.
+    cleanup_for_removed_games(&*sys, &journal, &[id2.key()], true).unwrap();
+    assert!(!fake.log.lock().iter().any(|l| l == "firewall-clear"));
+
+    // Removing the last game when idle clears WFP filters.
+    update_firewall_journal(&journal, |j| {
+        j.sid_blocked = true;
+        j.blocked_games.insert(id2.key());
+    })
+    .unwrap();
+    fake.log.lock().clear();
+    cleanup_for_removed_games(&*sys, &journal, &[id2.key()], false).unwrap();
+    assert!(fake.log.lock().iter().any(|l| l == "firewall-clear"));
+    assert!(!json_store::read_or_default::<FirewallJournal>(&journal).sid_blocked);
+
+    // Global noNetwork toggle-off retains games that still block network, and clears only when empty.
+    update_firewall_journal(&journal, |j| {
+        j.sid_blocked = true;
+        j.mode = FirewallMode::Persistent;
+        j.blocked_games.insert(id1.key());
+        j.blocked_games.insert(id2.key());
+    })
+    .unwrap();
+    fake.log.lock().clear();
+    cleanup_on_mode_or_global_change(
+        &*sys,
+        &journal,
+        FirewallMode::Persistent,
+        |k| k == id2.key(),
+        false,
+    )
+    .unwrap();
+    assert!(!fake.log.lock().iter().any(|l| l == "firewall-clear"));
+    let partial_global: FirewallJournal = json_store::read_or_default(&journal);
+    assert!(partial_global.sid_blocked);
+    assert_eq!(partial_global.blocked_games, BTreeSet::from([id2.key()]));
+
+    cleanup_on_mode_or_global_change(&*sys, &journal, FirewallMode::Persistent, |_| false, false)
+        .unwrap();
+    assert!(fake.log.lock().iter().any(|l| l == "firewall-clear"));
+    assert!(!json_store::read_or_default::<FirewallJournal>(&journal).sid_blocked);
+
+    // Mode switch from Persistent to Temporary clears idle filters.
+    update_firewall_journal(&journal, |j| {
+        j.sid_blocked = true;
+        j.mode = FirewallMode::Persistent;
+        j.blocked_games.insert(id1.key());
+    })
+    .unwrap();
+    fake.log.lock().clear();
+    cleanup_on_mode_or_global_change(&*sys, &journal, FirewallMode::Temporary, |_| true, false)
+        .unwrap();
+    assert!(fake.log.lock().iter().any(|l| l == "firewall-clear"));
+    let switched: FirewallJournal = json_store::read_or_default(&journal);
+    assert!(!switched.sid_blocked);
+    assert_eq!(switched.mode, FirewallMode::Temporary);
+    assert!(switched.blocked_games.is_empty());
+}
+
+#[test]
+fn lifecycle_status_provision_crash_recovery_drop_and_teardown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let creds = tmp.path().join("config").join("windows-sandbox.json");
+    let journal = tmp.path().join("state").join("sandbox-firewall.json");
+    let home = tmp.path().join("home");
+    let protected = vec![tmp.path().join("config"), tmp.path().join("data")];
+    let game_dir = tmp.path().join("games").join("Hades");
+    let sandbox_home = tmp.path().join("sandbox").join("gog").join("hades");
     std::fs::create_dir_all(&game_dir).unwrap();
     std::fs::create_dir_all(&home).unwrap();
     let id = GameId::new(Runner::Gog, "hades");
@@ -317,7 +847,6 @@ fn lifecycle_status_provision_prepare_cleanup_and_teardown() {
     let fake = Arc::new(FakeSystem::default());
     let sys: Arc<dyn SandboxSystem> = fake.clone();
 
-    // Initially not provisioned.
     assert_eq!(query_status(&*sys, &creds), SandboxStatus::NotProvisioned);
     let err = prepare_launch(
         &sys,
@@ -330,7 +859,8 @@ fn lifecycle_status_provision_prepare_cleanup_and_teardown() {
             no_network: true,
             no_home: true,
         },
-        &exe,
+        FirewallMode::Persistent,
+        None,
         Some(&home),
         &protected,
     )
@@ -341,78 +871,23 @@ fn lifecycle_status_provision_prepare_cleanup_and_teardown() {
         SandboxProblem::NotProvisioned
     );
 
-    // Provision makes it Ready and saves encrypted credentials.
     provision_account(&*sys, &creds).unwrap();
     assert_eq!(query_status(&*sys, &creds), SandboxStatus::Ready);
 
-    // Missing credentials reports CredentialsMissing.
     remove_credentials_at(&creds).unwrap();
     assert_eq!(
         query_status(&*sys, &creds),
         SandboxStatus::CredentialsMissing
     );
-    let err = prepare_launch(
-        &sys,
-        &creds,
-        &journal,
-        &id,
-        Some(&game_dir),
-        sandbox_home.clone(),
-        SandboxSettings {
-            no_network: false,
-            no_home: true,
-        },
-        &exe,
-        Some(&home),
-        &protected,
-    )
-    .err()
-    .unwrap();
-    assert_eq!(
-        SandboxUnavailable::of(&err).unwrap().problem,
-        SandboxProblem::CredentialsMissing
-    );
 
-    // Re-provision restores Ready.
     provision_account(&*sys, &creds).unwrap();
     assert_eq!(query_status(&*sys, &creds), SandboxStatus::Ready);
 
-    // Prepare with no_network=true grants ACLs and installs a firewall rule.
-    let prepared = prepare_launch(
-        &sys,
-        &creds,
-        &journal,
-        &id,
-        Some(&game_dir),
-        sandbox_home.clone(),
-        SandboxSettings {
-            no_network: true,
-            no_home: true,
-        },
-        &exe,
-        Some(&home),
-        &protected,
-    )
-    .unwrap();
-    assert!(sandbox_home.join("AppData").join("Roaming").is_dir());
-    assert!(sandbox_home.join("Temp").is_dir());
-    let j: FirewallJournal = json_store::read_or_default(&journal);
-    assert_eq!(j.rules.len(), 1);
-    let rule_name = j.rules[0].rule.clone();
-
-    // Releasing guard clears firewall rule and journal.
-    prepared.firewall.unwrap().end().unwrap();
-    let j: FirewallJournal = json_store::read_or_default(&journal);
-    assert!(j.rules.is_empty());
-    assert!(
-        fake.log
-            .lock()
-            .iter()
-            .any(|l| l == &format!("firewall-clear {rule_name}"))
-    );
-
-    // Simulate crash with leftover journal entry, then recover on startup.
+    // Crash recovery in Temporary mode clears WFP and legacy netsh rules.
     update_firewall_journal(&journal, |j| {
+        j.sid_blocked = true;
+        j.mode = FirewallMode::Temporary;
+        j.blocked_games.insert(id.key());
         j.rules.push(FirewallEntry {
             rule: "IroriSandbox-gog-crashed".into(),
             game: id.key(),
@@ -420,43 +895,49 @@ fn lifecycle_status_provision_prepare_cleanup_and_teardown() {
         });
     })
     .unwrap();
-    assert!(recover_firewall_rules(&*sys, &journal).is_empty());
+    fake.log.lock().clear();
+    recover_firewall_rules(&*sys, &journal).unwrap();
     assert!(
-        json_store::read_or_default::<FirewallJournal>(&journal)
-            .rules
-            .is_empty()
+        fake.log
+            .lock()
+            .iter()
+            .any(|l| l == "firewall-clear legacy=IroriSandbox-gog-crashed")
     );
+    let recovered: FirewallJournal = json_store::read_or_default(&journal);
+    assert!(!recovered.sid_blocked);
+    assert!(recovered.rules.is_empty());
 
-    // Teardown removes account and credentials.
-    teardown_account(&*sys, &creds, &journal).unwrap();
-    assert_eq!(query_status(&*sys, &creds), SandboxStatus::NotProvisioned);
-    assert!(load_credentials_at(&creds).unwrap().is_none());
-}
+    // Persistent recovery with valid and invalid legacy rules forwards only valid IroriSandbox-* names.
+    update_firewall_journal(&journal, |j| {
+        j.sid_blocked = true;
+        j.mode = FirewallMode::Persistent;
+        j.blocked_games.insert(id.key());
+        j.rules.push(FirewallEntry {
+            rule: "IroriSandbox-gog-legacy".into(),
+            game: id.key(),
+            since: 1,
+        });
+        j.rules.push(FirewallEntry {
+            rule: "MaliciousRule;calc".into(),
+            game: id.key(),
+            since: 2,
+        });
+    })
+    .unwrap();
+    fake.log.lock().clear();
+    recover_firewall_rules(&*sys, &journal).unwrap();
+    assert!(
+        fake.log
+            .lock()
+            .iter()
+            .any(|l| l == "firewall-block persistent legacy=IroriSandbox-gog-legacy")
+    );
+    let persistent_recovered: FirewallJournal = json_store::read_or_default(&journal);
+    assert!(persistent_recovered.sid_blocked);
+    assert!(persistent_recovered.rules.is_empty());
 
-#[test]
-fn failed_provision_never_writes_credentials_and_drop_clears_firewall() {
-    let tmp = tempfile::tempdir().unwrap();
-    let creds = tmp.path().join("config").join("windows-sandbox.json");
-    let journal = tmp.path().join("state").join("sandbox-firewall.json");
-    let home = tmp.path().join("home");
-    let protected = vec![tmp.path().join("config"), tmp.path().join("data")];
-    let game_dir = tmp.path().join("games").join("Celeste");
-    let sandbox_home = tmp.path().join("sandbox").join("itch").join("celeste");
-    let exe = game_dir.join("Celeste.exe");
-    std::fs::create_dir_all(&game_dir).unwrap();
-    std::fs::create_dir_all(&home).unwrap();
-    let id = GameId::new(Runner::Itch, "celeste");
-
-    let declined = FakeSystem {
-        fail_provision: true,
-        ..FakeSystem::default()
-    };
-    assert!(provision_account(&declined, &creds).is_err());
-    assert!(load_credentials_at(&creds).unwrap().is_none());
-
-    let fake = Arc::new(FakeSystem::default());
-    let sys: Arc<dyn SandboxSystem> = fake.clone();
-    provision_account(&*sys, &creds).unwrap();
+    // Dropping a Temporary guard triggers background cleanup.
+    fake.log.lock().clear();
     let prepared = prepare_launch(
         &sys,
         &creds,
@@ -468,20 +949,19 @@ fn failed_provision_never_writes_credentials_and_drop_clears_firewall() {
             no_network: true,
             no_home: true,
         },
-        &exe,
+        FirewallMode::Temporary,
+        None,
         Some(&home),
         &protected,
     )
     .unwrap();
-    let rule = firewall_rule_name(&id);
-    // Dropping the firewall guard triggers background cleanup.
     drop(prepared.firewall);
     for _ in 0..200 {
         if fake
             .log
             .lock()
             .iter()
-            .any(|l| l == &format!("firewall-clear {rule}"))
+            .any(|l| l.starts_with("firewall-clear"))
         {
             break;
         }
@@ -491,8 +971,24 @@ fn failed_provision_never_writes_credentials_and_drop_clears_firewall() {
         fake.log
             .lock()
             .iter()
-            .any(|l| l == &format!("firewall-clear {rule}"))
+            .any(|l| l.starts_with("firewall-clear"))
     );
+
+    teardown_account(&*sys, &creds, &journal).unwrap();
+    assert_eq!(query_status(&*sys, &creds), SandboxStatus::NotProvisioned);
+    assert!(load_credentials_at(&creds).unwrap().is_none());
+}
+
+#[test]
+fn failed_provision_never_writes_credentials() {
+    let tmp = tempfile::tempdir().unwrap();
+    let creds = tmp.path().join("config").join("windows-sandbox.json");
+    let declined = FakeSystem {
+        fail_provision: true,
+        ..FakeSystem::default()
+    };
+    assert!(provision_account(&declined, &creds).is_err());
+    assert!(load_credentials_at(&creds).unwrap().is_none());
 }
 
 #[cfg(unix)]

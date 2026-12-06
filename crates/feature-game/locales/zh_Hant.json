@@ -1120,5 +1120,7 @@
   "game.launch_problem.fix.protontricks": "複製 protontricks 安裝指令",
   "game.launch_problem.fix.redist_url": "下載 {name}",
   "game.launch_problem.hint.missing_native_libs": "缺少系統函式庫：{libs}",
-  "game.mods.browse_store": "瀏覽模組商店"
+  "game.mods.browse_store": "瀏覽模組商店",
+  "game.sandbox.can_game_windows": "它的安裝資料夾",
+  "game.menu.play_sandboxed": "在沙盒中執行"
 }

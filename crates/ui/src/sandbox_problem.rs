@@ -12,8 +12,10 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
-use gpui_kit::{App, Global, ParentElement as _, Styled as _, Window, div};
-use irori_core::{GameId, SandboxProblem, SandboxUnavailable};
+use gpui_kit::{
+    App, Global, InteractiveElement as _, ParentElement as _, Styled as _, Window, div,
+};
+use irori_core::{GameId, SandboxProblem, SandboxSettings, SandboxUnavailable};
 use irori_services::LaunchParams;
 
 use crate::i18n::{t, t_args};
@@ -52,12 +54,13 @@ pub(crate) fn resolve(
             | SandboxProblem::CredentialsMissing
             | SandboxProblem::ProvisionFailed { .. }
     );
+    let is_external_launcher = matches!(problem, SandboxProblem::ExternalLauncher { .. });
     if can_setup_windows && cx.default_global::<SettingUp>().0 {
         notify_setting_up(window, cx);
         return true;
     }
-    let title = backend(cx)
-        .game(id)
+    let title = crate::state::try_backend(cx)
+        .and_then(|b| b.game(id))
         .map(|g| g.title.clone())
         .unwrap_or_else(|| id.app_name.to_string());
     let width = window.rem_size() * 32.;
@@ -98,6 +101,11 @@ pub(crate) fn resolve(
                 t_args("ui.sandbox.windows_provision_failed", &[("title", &title)]),
                 Some(t_args("ui.sandbox.windows_detail", &[("detail", detail)])),
             ),
+            SandboxProblem::ExternalLauncher { detail } => (
+                t("ui.sandbox.external_launcher_title"),
+                t_args("ui.sandbox.external_launcher", &[("title", &title)]),
+                Some(t_args("ui.sandbox.windows_detail", &[("detail", detail)])),
+            ),
             SandboxProblem::Unsupported => {
                 (t("ui.sandbox.title"), t("ui.sandbox.unsupported"), None)
             }
@@ -115,13 +123,54 @@ pub(crate) fn resolve(
         let settings_id = id.clone();
         let setup_id = id.clone();
         let setup_params = params.clone();
+        let unsandboxed_id = id.clone();
+        let unsandboxed_params = LaunchParams {
+            sandbox: Some(SandboxSettings::default()),
+            ..params.clone()
+        };
+        let unsandboxed_title = title.clone();
         let mut footer = DialogFooter::new().child(
             Button::new("sandbox-problem-close")
                 .ghost()
                 .label(t("ui.sandbox.close"))
                 .on_click(|_, window, cx| window.close_dialog(cx)),
         );
-        if can_setup_windows {
+        if is_external_launcher {
+            footer = footer
+                .child(
+                    Button::new("sandbox-problem-settings")
+                        .debug_selector(|| "sandbox-problem-settings".into())
+                        .outline()
+                        .label(t("ui.sandbox.settings"))
+                        .on_click(move |_, window, cx| {
+                            window.close_dialog(cx);
+                            navigate(
+                                Route::GameSettings(settings_id.clone(), "launch".into()),
+                                cx,
+                            );
+                        }),
+                )
+                .child(
+                    Button::new("sandbox-problem-run-unsandboxed")
+                        .debug_selector(|| "sandbox-problem-run-unsandboxed".into())
+                        .primary()
+                        .label(t("ui.sandbox.run_without_sandbox"))
+                        .on_click(move |_, window, cx| {
+                            let id = unsandboxed_id.clone();
+                            let params = unsandboxed_params.clone();
+                            let title = unsandboxed_title.clone();
+                            let handle = window.window_handle();
+                            window.close_dialog(cx);
+                            cx.defer(move |cx| {
+                                let _ = handle.update(cx, |_, window, cx| {
+                                    crate::save_conflict::play_again(
+                                        id, params, &title, window, cx,
+                                    );
+                                });
+                            });
+                        }),
+                );
+        } else if can_setup_windows {
             footer = footer
                 .child(
                     Button::new("sandbox-problem-settings")
@@ -163,6 +212,21 @@ pub(crate) fn resolve(
                     }),
             );
         }
+        let detail_view = detail.map(|d| {
+            if is_external_launcher {
+                div()
+                    .p_3()
+                    .rounded(cx.theme().radius)
+                    .bg(cx.theme().muted)
+                    .border_1()
+                    .border_color(crate::surface::hairline_color(cx))
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_xs()
+                    .child(d)
+            } else {
+                div().text_xs().text_color(muted).child(d)
+            }
+        });
         dialog
             .title(heading)
             .w(width)
@@ -171,7 +235,7 @@ pub(crate) fn resolve(
                     .gap_3()
                     .child(div().text_sm().child(body))
                     .children(commands)
-                    .children(detail.map(|d| div().text_xs().text_color(muted).child(d)))
+                    .children(detail_view)
                     .child(
                         div()
                             .text_xs()
@@ -216,4 +280,50 @@ fn setup_windows_then_play(id: GameId, params: LaunchParams, window: &mut Window
             });
         })
         .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{AppContext as _, VisualTestContext, WindowOptions};
+    use irori_core::Runner;
+
+    #[gpui_kit::test]
+    fn external_launcher_dialog_offers_settings_and_unsandboxed_launch(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::i18n::register(crate::i18n::CATALOGS);
+            crate::theme::install(cx);
+        });
+        let (handle, _) = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| gpui_kit::Empty)
+            })
+            .expect("open test window")
+        });
+        let id = GameId::new(Runner::Sideload, "starfield-shortcut");
+        let err = anyhow::Error::from(SandboxUnavailable {
+            problem: SandboxProblem::ExternalLauncher {
+                detail: "C:\\Games\\Starfield.lnk".into(),
+            },
+        });
+        let handled = cx
+            .update_window(handle, |_, window, cx| {
+                resolve(&id, &LaunchParams::default(), &err, window, cx)
+            })
+            .expect("window open");
+        assert!(handled);
+        cx.run_until_parked();
+
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(vcx.debug_bounds("sandbox-problem-settings").is_some());
+        assert!(
+            vcx.debug_bounds("sandbox-problem-run-unsandboxed")
+                .is_some()
+        );
+        assert!(vcx.debug_bounds("sandbox-problem-setup").is_none());
+    }
 }

@@ -120,15 +120,10 @@ impl Backend {
             Self::target_platform(&game),
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             settings.sandbox,
+            app.store_sandbox.get(id.runner.id()).copied(),
+            app.game.sandbox,
+            sandbox_override,
         );
-        if let Some(override_sandbox) = sandbox_override {
-            settings.sandbox = launch_sandbox(
-                id.runner,
-                Self::target_platform(&game),
-                false,
-                override_sandbox,
-            );
-        }
         settings.steam_runtime = launch_steam_runtime(
             id.runner,
             self.settings.overrides(id).is_overridden("steamRuntime"),

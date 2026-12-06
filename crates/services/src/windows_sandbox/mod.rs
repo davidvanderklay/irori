@@ -11,13 +11,16 @@
 //!   and sets a cryptographically random 32-byte password handed over a
 //!   single-instance local named pipe (never via CLI arguments or logs) and
 //!   stored strictly in `irori-secrets`.
-//! * Before each sandboxed launch, Irori grants scoped Modify ACLs to
-//!   `irori-sandbox` only on the validated game folder and isolated
-//!   `sandbox_home` (guarded by `irori_core::fs_guard`), and when
-//!   `noNetwork = true` adds an outbound Windows Firewall block rule scoped to
-//!   the game executable that is removed on exit or `Drop`.
+//! * Before each sandboxed launch, Irori pre-checks existing DACLs and grants
+//!   scoped Modify ACLs to `irori-sandbox` only on the validated game folder
+//!   and isolated `sandbox_home` (guarded by `irori_core::fs_guard`). When
+//!   `noNetwork = true`, Irori installs SID-scoped WFP filters across all 4 ALE
+//!   IPv4/IPv6 layers (`AUTH_CONNECT` and `AUTH_RECV_ACCEPT`), tracking state
+//!   unprivileged in `state/sandbox-firewall.json` so `FirewallMode::Persistent`
+//!   requires zero UAC prompts on repeat launches and exits.
 //! * Games spawn via `CreateProcessWithLogonW` (`LOGON_WITH_PROFILE`) inside a
-//!   Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) with sensitive
+//!   Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) bound to an I/O
+//!   completion port (`JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO`) with sensitive
 //!   environment variables stripped, so child processes terminate cleanly on
 //!   exit or Stop.
 
@@ -26,18 +29,20 @@ mod config;
 mod tests;
 #[cfg(windows)]
 mod windows;
-#[cfg(windows)]
 mod windows_acl;
+mod windows_firewall;
 #[cfg(windows)]
 mod windows_spawn;
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use irori_core::{
-    Event, GameId, Paths, SandboxProblem, SandboxSettings, SandboxUnavailable, json_store, util,
+    Event, FirewallMode, GameId, Paths, SandboxProblem, SandboxSettings, SandboxUnavailable,
+    json_store,
 };
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -54,6 +59,64 @@ pub use windows::helper_main;
 #[cfg(windows)]
 pub use windows_spawn::SandboxedChild;
 
+/// Persisted Windows sandbox firewall state in `<data>/state/sandbox-firewall.json`.
+///
+/// Allows `Persistent` mode to skip UAC prompts on repeat `noNetwork = true`
+/// launches and exits, tracks which games requested blocking, and keeps any
+/// legacy `IroriSandbox-*` `netsh` rule names until cleaned up.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FirewallJournal {
+    #[serde(alias = "sid_blocked")]
+    pub sid_blocked: bool,
+    #[serde(alias = "blocked_games")]
+    pub blocked_games: BTreeSet<String>,
+    pub mode: FirewallMode,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<FirewallEntry>,
+}
+
+/// Legacy `netsh` firewall journal entry kept for migration cleanup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FirewallEntry {
+    pub rule: String,
+    #[serde(default)]
+    pub game: String,
+    #[serde(default)]
+    pub since: u64,
+}
+
+static JOURNAL: Mutex<()> = Mutex::new(());
+
+pub(super) fn read_firewall_journal(path: &Path) -> FirewallJournal {
+    let _lock = JOURNAL.lock();
+    json_store::read_or_default(path)
+}
+
+pub(super) fn update_firewall_journal(
+    path: &Path,
+    f: impl FnOnce(&mut FirewallJournal),
+) -> Result<()> {
+    let _lock = JOURNAL.lock();
+    let mut journal: FirewallJournal = json_store::read_or_default(path);
+    f(&mut journal);
+    json_store::write(path, &journal).context("Could not save sandbox firewall journal")
+}
+
+pub(super) fn valid_legacy_rules(journal: &FirewallJournal) -> Vec<String> {
+    let mut out: Vec<String> = journal
+        .rules
+        .iter()
+        .map(|e| e.rule.clone())
+        .filter(|r| valid_firewall_rule(r))
+        .collect();
+    out.sort();
+    out.dedup();
+    out.truncate(config::MAX_TEARDOWN_RULES);
+    out
+}
+
 /// Current provisioning status of the Windows sandbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SandboxStatus {
@@ -68,27 +131,14 @@ pub enum SandboxStatus {
     Unsupported,
 }
 
-/// Active firewall rules persisted in `state/sandbox-firewall.json` so a crash
-/// never leaves an orphaned outbound block behind.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct FirewallJournal {
-    pub rules: Vec<FirewallEntry>,
+/// Settings-change trigger dispatched asynchronously to reconcile WFP state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FirewallCleanupAction {
+    GameDisabled { game_key: String },
+    ModeOrGlobalChanged { new_mode: FirewallMode },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FirewallEntry {
-    pub rule: String,
-    #[serde(default)]
-    pub game: String,
-    #[serde(default)]
-    pub since: u64,
-}
-
-static JOURNAL: Mutex<()> = Mutex::new(());
-
-fn firewall_journal_path() -> PathBuf {
+pub(crate) fn firewall_journal_path() -> PathBuf {
     Paths::get().state_dir().join("sandbox-firewall.json")
 }
 
@@ -100,11 +150,14 @@ pub trait SandboxSystem: Send + Sync {
     fn provision(&self, password: &str) -> Result<()>;
     /// Grant scoped Modify ACLs to `irori-sandbox` on `paths`.
     fn grant(&self, paths: &[PathBuf]) -> Result<()>;
-    /// Add an outbound Windows Firewall block rule for `program`.
-    fn firewall_block(&self, rule: &str, program: &Path) -> Result<()>;
-    /// Remove a Windows Firewall rule created by Irori.
-    fn firewall_clear(&self, rule: &str) -> Result<()>;
-    /// Remove `irori-sandbox`, sign-in hiding registry value, and any `rules`.
+    /// Install SID-scoped WFP block filters for `irori-sandbox` and clear any
+    /// legacy `IroriSandbox-*` netsh rules.
+    fn firewall_block(&self, persistent: bool, legacy_rules: &[String]) -> Result<()>;
+    /// Remove Irori's SID-scoped WFP filters and any legacy `IroriSandbox-*`
+    /// netsh rules.
+    fn firewall_clear(&self, legacy_rules: &[String]) -> Result<()>;
+    /// Remove `irori-sandbox`, sign-in hiding registry value, WFP filters, and
+    /// any legacy `rules`.
     fn teardown(&self, rules: &[String]) -> Result<()>;
 }
 
@@ -124,7 +177,7 @@ pub fn system() -> Option<Arc<dyn SandboxSystem>> {
 #[derive(Clone, Default)]
 pub struct SandboxJob {
     #[cfg(windows)]
-    inner: Option<Arc<windows::OwnedHandle>>,
+    pub(in crate::windows_sandbox) inner: Option<Arc<windows::OwnedHandle>>,
 }
 
 impl fmt::Debug for SandboxJob {
@@ -143,29 +196,18 @@ impl SandboxJob {
     }
 }
 
-fn update_firewall_journal(path: &Path, f: impl FnOnce(&mut FirewallJournal)) -> Result<()> {
-    let _lock = JOURNAL.lock();
-    let mut journal: FirewallJournal = json_store::read_or_default(path);
-    f(&mut journal);
-    json_store::write(path, &journal).context("Could not save sandbox firewall journal")
-}
-
-fn forget_firewall_rule(path: &Path, rule: &str) -> Result<()> {
-    update_firewall_journal(path, |j| {
-        j.rules.retain(|entry| entry.rule != rule);
-    })
-}
-
-/// Active outbound Windows Firewall rule guard. Removes the rule in
-/// [`SandboxFirewallGuard::end`] and automatically on [`Drop`].
+/// Active Windows sandbox firewall guard. In `Temporary` mode, removes the
+/// SID-scoped WFP filters in [`SandboxFirewallGuard::end`] and automatically
+/// on [`Drop`] when no other `noNetwork = true` game remains. In `Persistent`
+/// mode, leaves the filters intact with zero UAC on exit.
 pub struct SandboxFirewallGuard {
     system: Option<Arc<dyn SandboxSystem>>,
-    rule: String,
+    game_key: String,
     journal: PathBuf,
 }
 
 impl SandboxFirewallGuard {
-    /// Remove the outbound Windows Firewall rule now.
+    /// Release the firewall guard according to the active [`FirewallMode`].
     pub fn end(mut self) -> Result<()> {
         self.release()
     }
@@ -174,9 +216,7 @@ impl SandboxFirewallGuard {
         let Some(sys) = self.system.take() else {
             return Ok(());
         };
-        sys.firewall_clear(&self.rule)
-            .with_context(|| format!("Could not remove sandbox firewall rule {}", self.rule))?;
-        forget_firewall_rule(&self.journal, &self.rule)
+        windows_firewall::release_firewall_on_exit(&*sys, &self.journal, &self.game_key)
     }
 }
 
@@ -187,7 +227,7 @@ impl Drop for SandboxFirewallGuard {
         }
         let mut this = SandboxFirewallGuard {
             system: self.system.take(),
-            rule: std::mem::take(&mut self.rule),
+            game_key: std::mem::take(&mut self.game_key),
             journal: std::mem::take(&mut self.journal),
         };
         std::thread::spawn(move || {
@@ -234,59 +274,33 @@ pub fn provision_account(sys: &dyn SandboxSystem, creds_path: &Path) -> Result<(
     result
 }
 
-/// Remove `irori-sandbox`, sign-in hiding registry value, firewall rules, and
-/// stored credentials.
+/// Remove `irori-sandbox`, sign-in hiding registry value, WFP firewall filters,
+/// legacy netsh rules, and stored credentials.
 pub fn teardown_account(
     sys: &dyn SandboxSystem,
     creds_path: &Path,
     journal_path: &Path,
 ) -> Result<()> {
-    let rules: Vec<String> = {
-        let _lock = JOURNAL.lock();
-        json_store::read_or_default::<FirewallJournal>(journal_path)
-            .rules
-            .into_iter()
-            .map(|e| e.rule)
-            .filter(|r| valid_firewall_rule(r))
-            .collect()
-    };
+    let rules = valid_legacy_rules(&read_firewall_journal(journal_path));
     sys.teardown(&rules)?;
     remove_credentials_at(creds_path)?;
     if journal_path.exists() {
-        update_firewall_journal(journal_path, |j| j.rules.clear())?;
+        update_firewall_journal(journal_path, |j| {
+            j.sid_blocked = false;
+            j.blocked_games.clear();
+            j.rules.clear();
+        })?;
     }
     Ok(())
 }
 
-/// Clean up any leftover firewall rules recorded in `journal_path`.
-pub fn recover_firewall_rules(sys: &dyn SandboxSystem, journal_path: &Path) -> Vec<String> {
-    let pending = {
-        let _lock = JOURNAL.lock();
-        json_store::read_or_default::<FirewallJournal>(journal_path).rules
-    };
-    let mut remaining = Vec::new();
-    for entry in pending {
-        if !valid_firewall_rule(&entry.rule) {
-            let _ = forget_firewall_rule(journal_path, &entry.rule);
-            continue;
-        }
-        match sys.firewall_clear(&entry.rule) {
-            Ok(()) => {
-                if let Err(e) = forget_firewall_rule(journal_path, &entry.rule) {
-                    tracing::warn!("sandbox firewall journal: {e:#}");
-                }
-            }
-            Err(e) => {
-                tracing::warn!("clearing orphaned sandbox rule {}: {e:#}", entry.rule);
-                remaining.push(entry.rule);
-            }
-        }
-    }
-    remaining
+/// Recover temporary WFP filters or legacy `netsh` rules left behind by a crash.
+pub fn recover_firewall_rules(sys: &dyn SandboxSystem, journal_path: &Path) -> Result<()> {
+    windows_firewall::recover_firewall_state(sys, journal_path)
 }
 
 /// Validate status, create isolated sandbox home folders, grant scoped ACLs,
-/// and optionally add a scoped outbound Windows Firewall rule for a launch.
+/// and configure SID-scoped WFP firewall isolation according to `firewall_mode`.
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_launch(
     sys: &Arc<dyn SandboxSystem>,
@@ -296,7 +310,8 @@ pub fn prepare_launch(
     install_dir: Option<&Path>,
     sandbox_home: PathBuf,
     settings: SandboxSettings,
-    program: &Path,
+    firewall_mode: FirewallMode,
+    active_no_network_game: Option<&str>,
     home: Option<&Path>,
     protected: &[PathBuf],
 ) -> Result<PreparedWindowsSandbox> {
@@ -338,40 +353,31 @@ pub fn prepare_launch(
         }));
     }
 
-    let firewall = if settings.no_network {
-        let exe = validate_firewall_exe(program)?;
-        let rule = firewall_rule_name(id);
-        update_firewall_journal(journal_path, |j| {
-            j.rules.retain(|r| r.rule != rule);
-            j.rules.push(FirewallEntry {
-                rule: rule.clone(),
-                game: id.key(),
-                since: util::unix_now(),
-            });
-        })?;
-        if let Err(e) = sys.firewall_block(&rule, &exe) {
-            let _ = forget_firewall_rule(journal_path, &rule);
-            return Err(unavailable(SandboxProblem::ProvisionFailed {
-                detail: format!("{e:#}"),
-            }));
-        }
-        Some(SandboxFirewallGuard {
-            system: Some(Arc::clone(sys)),
-            rule,
-            journal: journal_path.to_path_buf(),
-        })
-    } else {
-        None
-    };
+    let guard_needed = windows_firewall::prepare_firewall_for_launch(
+        &**sys,
+        journal_path,
+        id,
+        settings.no_network,
+        firewall_mode,
+        active_no_network_game,
+    )?;
+    let firewall = guard_needed.then(|| SandboxFirewallGuard {
+        system: Some(Arc::clone(sys)),
+        game_key: id.key(),
+        journal: journal_path.to_path_buf(),
+    });
 
-    let note = format!(
-        "Windows sandbox prepared for {SANDBOX_USERNAME} (scoped ACLs on {} folder(s){}).\n",
-        grant_targets.len(),
-        if settings.no_network {
-            ", outbound firewall blocked"
-        } else {
-            ""
+    let fw_note = if settings.no_network {
+        match firewall_mode {
+            FirewallMode::Persistent => ", WFP network block active (persistent)",
+            FirewallMode::Temporary => ", WFP network block active (temporary)",
         }
+    } else {
+        ""
+    };
+    let note = format!(
+        "Windows sandbox prepared for {SANDBOX_USERNAME} (scoped ACLs on {} folder(s){fw_note}).\n",
+        grant_targets.len(),
     );
     Ok(PreparedWindowsSandbox {
         firewall,
@@ -389,6 +395,15 @@ pub(crate) fn spawn_sandboxed(
     log_file: Option<&Path>,
 ) -> Result<(u32, SandboxedChild, SandboxJob)> {
     windows_spawn::spawn_sandboxed(spec, prepared, log_file)
+}
+
+fn parse_game_key(key: &str) -> Option<GameId> {
+    let (runner_id, app_name) = key.split_once(':')?;
+    let runner = irori_core::Runner::ALL
+        .iter()
+        .copied()
+        .find(|r| r.id() == runner_id)?;
+    Some(GameId::new(runner, app_name))
 }
 
 impl crate::Backend {
@@ -419,7 +434,7 @@ impl crate::Backend {
     }
 
     /// Remove the `irori-sandbox` local account, registry hiding entry,
-    /// firewall rules, and stored secret (1x UAC).
+    /// WFP firewall filters, and stored secret (1x UAC).
     pub async fn remove_windows_sandbox(&self) -> Result<()> {
         let Some(sys) = system() else {
             return Err(SandboxUnavailable {
@@ -435,14 +450,113 @@ impl crate::Backend {
         Ok(())
     }
 
-    /// Prepare Windows sandbox ACLs and optional firewall block for a launch.
+    /// Return the title (or key) of an actively running `irori-sandbox` game
+    /// whose `noNetwork` setting is enabled.
+    pub(crate) fn active_no_network_sandbox_game(
+        &self,
+        exclude: Option<&GameId>,
+    ) -> Option<String> {
+        let active_id = self
+            .running
+            .lock()
+            .iter()
+            .find(|(other_id, running)| {
+                exclude != Some(*other_id) && running.sandbox.is_some_and(|s| s.no_network)
+            })
+            .map(|(other_id, _)| other_id.clone())?;
+        Some(
+            self.game(&active_id)
+                .map_or_else(|| active_id.key(), |g| g.title.clone()),
+        )
+    }
+
+    /// Remove `id` from `state/sandbox-firewall.json` on uninstall and clear
+    /// idle WFP filters if no other blocked games remain.
+    pub(crate) async fn cleanup_sandbox_firewall_on_uninstall(&self, id: &GameId) -> Result<()> {
+        let Some(sys) = system() else {
+            return Ok(());
+        };
+        let journal = firewall_journal_path();
+        if !journal.exists() {
+            return Ok(());
+        }
+        let game_key = id.key();
+        let active_no_network = self.active_no_network_sandbox_game(Some(id)).is_some();
+        self.spawn_blocking(move || {
+            windows_firewall::cleanup_for_removed_games(
+                &*sys,
+                &journal,
+                &[game_key],
+                active_no_network,
+            )
+        })
+        .await?
+    }
+
+    /// Reconcile WFP firewall state asynchronously when `noNetwork` is turned
+    /// off or `FirewallMode` switches to `Temporary`.
+    pub(crate) fn reconcile_sandbox_firewall_async(&self, action: FirewallCleanupAction) {
+        let Some(sys) = system() else {
+            return;
+        };
+        let journal = firewall_journal_path();
+        if !journal.exists() {
+            return;
+        }
+        let b = self.clone();
+        self.spawn(async move {
+            let active_no_network = b.active_no_network_sandbox_game(None).is_some();
+            let res = match action {
+                FirewallCleanupAction::GameDisabled { game_key } => {
+                    b.spawn_blocking(move || {
+                        windows_firewall::cleanup_for_removed_games(
+                            &*sys,
+                            &journal,
+                            &[game_key],
+                            active_no_network,
+                        )
+                    })
+                    .await
+                }
+                FirewallCleanupAction::ModeOrGlobalChanged { new_mode } => {
+                    let existing: FirewallJournal = json_store::read_or_default(&journal);
+                    let mut still_blocked = std::collections::HashSet::new();
+                    if new_mode == FirewallMode::Persistent {
+                        for key in &existing.blocked_games {
+                            if let Some(gid) = parse_game_key(key)
+                                && b.sandbox_of(&gid).no_network
+                            {
+                                still_blocked.insert(key.clone());
+                            }
+                        }
+                    }
+                    b.spawn_blocking(move || {
+                        windows_firewall::cleanup_on_mode_or_global_change(
+                            &*sys,
+                            &journal,
+                            new_mode,
+                            |k| still_blocked.contains(k),
+                            active_no_network,
+                        )
+                    })
+                    .await
+                }
+            };
+            match res {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!("reconciling Windows sandbox firewall: {e:#}"),
+                Err(e) => tracing::warn!("reconciling Windows sandbox firewall task: {e:#}"),
+            }
+        });
+    }
+
+    /// Prepare Windows sandbox ACLs and WFP firewall isolation for a launch.
     #[cfg(windows)]
     pub(crate) async fn prepare_windows_sandbox_for_launch(
         &self,
         id: &GameId,
         game: &irori_core::GameInfo,
         sandbox: SandboxSettings,
-        command: &irori_core::process::CommandSpec,
     ) -> Result<PreparedWindowsSandbox> {
         let Some(sys) = system() else {
             return Err(SandboxUnavailable {
@@ -452,11 +566,12 @@ impl crate::Backend {
         };
         let creds = credentials_path();
         let journal = firewall_journal_path();
+        let active_no_network_game = self.active_no_network_sandbox_game(Some(id));
         let id = id.clone();
         let install_dir = game.install_path();
         let sandbox_home = irori_runtime::sandbox::sandbox_home(&id);
-        let program = command.program.clone();
         let app = self.settings.app();
+        let firewall_mode = app.firewall_mode;
         let home = dirs::home_dir();
         let protected = irori_core::fs_guard::protected_dirs(&app);
         self.spawn_blocking(move || {
@@ -468,7 +583,8 @@ impl crate::Backend {
                 install_dir.as_deref(),
                 sandbox_home,
                 sandbox,
-                &program,
+                firewall_mode,
+                active_no_network_game.as_deref(),
                 home.as_deref(),
                 &protected,
             )
@@ -476,14 +592,15 @@ impl crate::Backend {
         .await?
     }
 
-    /// At startup on Windows: recover any hidden GPUs and orphaned sandbox
-    /// firewall rules left behind by a killed session.
+    /// At startup on Windows: recover any hidden GPUs and temporary sandbox
+    /// firewall filters left behind by a killed session.
     pub(crate) async fn recover_windows_startup(&self) {
         self.recover_hidden_gpus().await;
         self.recover_sandbox_firewall_rules().await;
     }
 
-    /// At startup: remove any orphaned sandbox firewall rules left by a crash.
+    /// At startup: remove any orphaned temporary sandbox firewall filters or
+    /// legacy `netsh` rules left by a crash.
     pub(crate) async fn recover_sandbox_firewall_rules(&self) {
         let Some(sys) = system() else {
             return;
@@ -492,15 +609,11 @@ impl crate::Backend {
         if !journal.exists() {
             return;
         }
-        let left = self
+        if let Ok(Err(e)) = self
             .spawn_blocking(move || recover_firewall_rules(&*sys, &journal))
             .await
-            .unwrap_or_default();
-        if !left.is_empty() {
-            tracing::warn!(
-                "leftover Windows sandbox firewall rules could not be cleared: {}",
-                left.join(", ")
-            );
+        {
+            tracing::warn!("recovering Windows sandbox firewall state: {e:#}");
         }
     }
 }

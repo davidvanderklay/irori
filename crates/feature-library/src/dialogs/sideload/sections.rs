@@ -562,7 +562,7 @@ impl SideloadDialog {
             t("library.sideload.launch_details_summary")
         };
 
-        v_flex()
+        let launch_card = v_flex()
             .w_full()
             .rounded(rems(0.75))
             .bg(card_bg)
@@ -771,6 +771,7 @@ impl SideloadDialog {
                         ),
                 )
             })
-            .into_any_element()
+            .into_any_element();
+        self.with_sandbox_card(launch_card, cx)
     }
 }

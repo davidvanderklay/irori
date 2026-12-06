@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Coverdatei wählen",
   "library.sideload.preview.url_action": "Bild-URL oder Pfad einfügen",
   "library.sideload.quick_import": "Schnellimport",
-  "library.sideload.scan_folder_chip": "Ordner scannen"
+  "library.sideload.scan_folder_chip": "Ordner scannen",
+  "library.sideload.sandbox.title": "In Sandbox starten",
+  "library.sideload.sandbox.help": "Isoliert den Netzwerkzugriff oder den Home-Ordner dieses Spiels beim Start.",
+  "library.sideload.sandbox.from_default": "Von Standard „Manuell hinzugefügt“",
+  "library.sideload.sandbox.custom": "Für dieses Spiel angepasst",
+  "library.sideload.sandbox.no_network": "Netzwerk sperren",
+  "library.sideload.sandbox.no_home": "Home-Ordner verbergen",
+  "library.sideload.sandbox.reset": "Zurücksetzen"
 }

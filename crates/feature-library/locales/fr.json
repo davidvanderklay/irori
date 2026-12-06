@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Choisir un fichier de jaquette",
   "library.sideload.preview.url_action": "Coller l’URL ou le chemin d’une image",
   "library.sideload.quick_import": "Importation rapide",
-  "library.sideload.scan_folder_chip": "Analyser un dossier"
+  "library.sideload.scan_folder_chip": "Analyser un dossier",
+  "library.sideload.sandbox.title": "Lancer en bac à sable",
+  "library.sideload.sandbox.help": "Isole l’accès réseau ou le dossier personnel de ce jeu au lancement.",
+  "library.sideload.sandbox.from_default": "Depuis la valeur par défaut Ajouté manuellement",
+  "library.sideload.sandbox.custom": "Personnalisé pour ce jeu",
+  "library.sideload.sandbox.no_network": "Bloquer le réseau",
+  "library.sideload.sandbox.no_home": "Masquer le dossier personnel",
+  "library.sideload.sandbox.reset": "Réinitialiser"
 }

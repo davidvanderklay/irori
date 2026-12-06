@@ -1419,5 +1419,12 @@
   "library.emulated.add_folder": "Adicionar pasta",
   "library.emulated.get_box_art": "Baixar capas",
   "library.emulated.getting_box_art": "Baixando capas…",
-  "library.emulated.get_box_art_tooltip": "Baixa a lista de jogos do LaunchBox (~110 MB) para puxar capas oficiais de console automaticamente"
+  "library.emulated.get_box_art_tooltip": "Baixa a lista de jogos do LaunchBox (~110 MB) para puxar capas oficiais de console automaticamente",
+  "library.sideload.sandbox.title": "Executar na sandbox",
+  "library.sideload.sandbox.help": "Isola o acesso à rede ou a pasta pessoal deste jogo ao iniciar.",
+  "library.sideload.sandbox.from_default": "Do padrão Adicionado manualmente",
+  "library.sideload.sandbox.custom": "Personalizado para este jogo",
+  "library.sideload.sandbox.no_network": "Bloquear a rede",
+  "library.sideload.sandbox.no_home": "Ocultar pasta pessoal",
+  "library.sideload.sandbox.reset": "Redefinir"
 }

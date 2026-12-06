@@ -158,3 +158,148 @@ fn double_flash_curve_peaks_twice_and_settles_at_zero() {
     assert!((double_flash_strength(0.75) - 1.0).abs() < 1e-5);
     assert!(double_flash_strength(1.0) < 0.01);
 }
+
+#[test]
+fn sideload_sandbox_inherits_store_default_without_writing_override() {
+    use super::sandbox::plan_sideload_sandbox_override;
+    use irori_core::SandboxSettings;
+
+    let store_default = SandboxSettings {
+        no_network: true,
+        no_home: false,
+    };
+
+    // Unchanged from store default on initial add -> no per-game override written.
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Linux,
+            store_default,
+            store_default,
+            false,
+            true,
+        ),
+        None
+    );
+
+    // Explicitly toggling both flags off when store default enables both writes a `false` override.
+    let store_all_on = SandboxSettings {
+        no_network: true,
+        no_home: true,
+    };
+    let explicit_off = SandboxSettings {
+        no_network: false,
+        no_home: false,
+    };
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Windows,
+            explicit_off,
+            store_all_on,
+            false,
+            true,
+        ),
+        Some(Some(explicit_off))
+    );
+    // Keeping the explicit `false` override unchanged on edit preserves `Some(explicit_off)`.
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Windows,
+            explicit_off,
+            store_all_on,
+            true,
+            true,
+        ),
+        Some(Some(explicit_off))
+    );
+    // Explicitly toggling `no_network` off when store default enables it writes `false` override.
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Windows,
+            explicit_off,
+            store_default,
+            false,
+            true,
+        ),
+        Some(Some(explicit_off))
+    );
+
+    // Editing a previously customized game and resetting back to store default clears override.
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Linux,
+            store_default,
+            store_default,
+            true,
+            true,
+        ),
+        Some(None)
+    );
+
+    // Browser platform does not persist a sandbox override (clears stale override on edit).
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Browser,
+            SandboxSettings {
+                no_network: true,
+                no_home: true,
+            },
+            store_default,
+            false,
+            true,
+        ),
+        None
+    );
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Browser,
+            SandboxSettings::default(),
+            store_default,
+            true,
+            true,
+        ),
+        Some(None)
+    );
+
+    // Unsupported host platform does not write an override.
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Linux,
+            explicit_off,
+            store_default,
+            false,
+            false,
+        ),
+        None
+    );
+}
+
+#[test]
+fn editing_unoverridden_sideload_game_inherits_store_sandbox_default() {
+    use super::sandbox::{initial_sideload_sandbox, plan_sideload_sandbox_override};
+    use irori_core::SandboxSettings;
+
+    let store_default = SandboxSettings {
+        no_network: true,
+        no_home: false,
+    };
+    let stale_global = SandboxSettings::default();
+
+    // Editing an un-overridden sideload game inherits `store_default` even if
+    // the raw game config lacks an `iroriSandbox` entry.
+    let initial = initial_sideload_sandbox(false, stale_global, store_default);
+    assert_eq!(initial, store_default);
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Windows,
+            initial,
+            store_default,
+            false,
+            true,
+        ),
+        None
+    );
+
+    // An explicitly overridden sideload game preserves its explicit `false` flags.
+    let initial_override = initial_sideload_sandbox(true, stale_global, store_default);
+    assert_eq!(initial_override, stale_global);
+}

@@ -472,6 +472,14 @@ impl Backend {
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {
             backend: backend.clone(),
         }));
+        if !isolated && cfg!(windows) {
+            let b = backend.clone();
+            backend
+                .settings
+                .set_firewall_reconcile(Arc::new(move |action| {
+                    b.reconcile_sandbox_firewall_async(action);
+                }));
+        }
         backend.spawn_background_tasks(interactive);
         Ok(backend)
     }

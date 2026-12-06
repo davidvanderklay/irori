@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Välj omslagsfil",
   "library.sideload.preview.url_action": "Klistra in bild-URL eller sökväg",
   "library.sideload.quick_import": "Snabbimport",
-  "library.sideload.scan_folder_chip": "Skanna mapp"
+  "library.sideload.scan_folder_chip": "Skanna mapp",
+  "library.sideload.sandbox.title": "Kör i sandlåda",
+  "library.sideload.sandbox.help": "Isolerar det här spelets nätverksåtkomst eller hemmapp vid start.",
+  "library.sideload.sandbox.from_default": "Från standard för Tillagt manuellt",
+  "library.sideload.sandbox.custom": "Anpassat för det här spelet",
+  "library.sideload.sandbox.no_network": "Blockera nätverk",
+  "library.sideload.sandbox.no_home": "Dölj hemmapp",
+  "library.sideload.sandbox.reset": "Återställ"
 }

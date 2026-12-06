@@ -1120,5 +1120,7 @@
   "game.launch_problem.fix.protontricks": "Копировать команду установки protontricks",
   "game.launch_problem.fix.redist_url": "Скачать {name}",
   "game.launch_problem.hint.missing_native_libs": "Отсутствуют системные библиотеки: {libs}",
-  "game.mods.browse_store": "Открыть каталог модов"
+  "game.mods.browse_store": "Открыть каталог модов",
+  "game.sandbox.can_game_windows": "Своя папка установки",
+  "game.menu.play_sandboxed": "Запустить в песочнице"
 }

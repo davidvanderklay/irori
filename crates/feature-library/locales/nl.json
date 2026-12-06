@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Hoesbestand kiezen",
   "library.sideload.preview.url_action": "Afbeeldings-URL of pad plakken",
   "library.sideload.quick_import": "Snel importeren",
-  "library.sideload.scan_folder_chip": "Map scannen"
+  "library.sideload.scan_folder_chip": "Map scannen",
+  "library.sideload.sandbox.title": "Uitvoeren in sandbox",
+  "library.sideload.sandbox.help": "Isoleert de netwerktoegang of thuismap van deze game bij het starten.",
+  "library.sideload.sandbox.from_default": "Van standaard Handmatig toegevoegd",
+  "library.sideload.sandbox.custom": "Aangepast voor deze game",
+  "library.sideload.sandbox.no_network": "Netwerk blokkeren",
+  "library.sideload.sandbox.no_home": "Thuismap verbergen",
+  "library.sideload.sandbox.reset": "Herstellen"
 }

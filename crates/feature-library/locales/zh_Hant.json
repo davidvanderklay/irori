@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "選擇封面檔案",
   "library.sideload.preview.url_action": "貼上圖片網址或路徑",
   "library.sideload.quick_import": "快速匯入",
-  "library.sideload.scan_folder_chip": "掃描資料夾"
+  "library.sideload.scan_folder_chip": "掃描資料夾",
+  "library.sideload.sandbox.title": "在沙盒中執行",
+  "library.sideload.sandbox.help": "啟動時隔離此遊戲的網路存取或家目錄。",
+  "library.sideload.sandbox.from_default": "承襲「手動新增」預設值",
+  "library.sideload.sandbox.custom": "此遊戲自訂設定",
+  "library.sideload.sandbox.no_network": "封鎖網路",
+  "library.sideload.sandbox.no_home": "隱藏家目錄",
+  "library.sideload.sandbox.reset": "重設"
 }

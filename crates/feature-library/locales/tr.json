@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Kapak dosyası seç",
   "library.sideload.preview.url_action": "Görsel URL'si veya yolu yapıştır",
   "library.sideload.quick_import": "Hızlı içe aktar",
-  "library.sideload.scan_folder_chip": "Klasörü tara"
+  "library.sideload.scan_folder_chip": "Klasörü tara",
+  "library.sideload.sandbox.title": "Korumalı alanda çalıştır",
+  "library.sideload.sandbox.help": "Bu oyunun başlatılırken ağ erişimini veya ev klasörünü yalıtır.",
+  "library.sideload.sandbox.from_default": "Elle eklendi varsayılanından",
+  "library.sideload.sandbox.custom": "Bu oyun için özel",
+  "library.sideload.sandbox.no_network": "Ağı engelle",
+  "library.sideload.sandbox.no_home": "Ev klasörünü gizle",
+  "library.sideload.sandbox.reset": "Sıfırla"
 }

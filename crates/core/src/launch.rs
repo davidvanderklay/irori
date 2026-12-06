@@ -302,6 +302,10 @@ pub enum SandboxProblem {
     CredentialsMissing,
     /// Setting up or preparing the Windows sandbox failed.
     ProvisionFailed { detail: String },
+    /// The target uses a Windows shell-link, URI dispatcher (`.lnk`, `.url`,
+    /// `rundll32`), or an external launcher hand-off whose child process cannot
+    /// be tracked or safely launched inside the isolated account.
+    ExternalLauncher { detail: String },
     /// The sandbox is only available on Linux and Windows.
     Unsupported,
 }
@@ -316,6 +320,9 @@ impl SandboxProblem {
             SandboxProblem::NotProvisioned => "This game is set to run in a sandbox, but the Windows sandbox account (irori-sandbox) is not set up yet. Set up the Windows sandbox in Irori, or turn the sandbox off in the game's settings.".into(),
             SandboxProblem::CredentialsMissing => "This game is set to run in a sandbox, but the stored credentials for the Windows sandbox account (irori-sandbox) are missing. Set up the Windows sandbox again to reset its password, or turn the sandbox off in the game's settings.".into(),
             SandboxProblem::ProvisionFailed { detail } => format!("This game is set to run in a sandbox, but preparing the Windows sandbox failed ({detail}). Try setting up the Windows sandbox again, or turn the sandbox off in the game's settings."),
+            SandboxProblem::ExternalLauncher { detail } => format!(
+                "This game is set to run in a sandbox, but its target ({detail}) hands off to an external launcher or shortcut that cannot be tracked inside the Windows sandbox. Launch without the sandbox, or choose the game's real .exe in settings."
+            ),
             SandboxProblem::Unsupported => "Sandboxed games are only available on Linux and Windows.".into(),
         }
     }
@@ -433,6 +440,9 @@ mod tests {
             SandboxProblem::ProvisionFailed {
                 detail: "access denied".into(),
             },
+            SandboxProblem::ExternalLauncher {
+                detail: "shortcut.lnk".into(),
+            },
             SandboxProblem::Missing,
             SandboxProblem::Unsupported,
         ];
@@ -445,5 +455,16 @@ mod tests {
             let found = SandboxUnavailable::of(&err).expect("downcasts through context");
             assert_eq!(found.problem, problem);
         }
+    }
+
+    #[test]
+    fn external_launcher_problem_formats_detail_and_guidance() {
+        let msg = SandboxProblem::ExternalLauncher {
+            detail: "game.lnk".into(),
+        }
+        .message();
+        assert!(msg.contains("game.lnk"));
+        assert!(msg.contains("without the sandbox"));
+        assert!(msg.contains(".exe"));
     }
 }

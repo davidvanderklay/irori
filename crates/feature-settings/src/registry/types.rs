@@ -102,6 +102,8 @@ pub enum PanelKind {
     AchievementDetails,
     /// Windows sandbox status badge and 1-click setup or removal controls.
     WindowsSandbox,
+    /// Per-store default sandbox isolation settings (`iroriStoreSandbox`).
+    StoreSandbox,
 }
 
 /// One-shot maintenance commands listed alongside fields.
@@ -426,7 +428,7 @@ impl FieldSpec {
             | "panel.windows-sandbox" => {
                 return host == HostPlatform::Windows;
             }
-            "iroriSandbox.noNetwork" | "iroriSandbox.noHome" => {
+            "iroriSandbox.noNetwork" | "iroriSandbox.noHome" | "panel.store-sandbox" => {
                 return matches!(host, HostPlatform::Linux | HostPlatform::Windows);
             }
             "iroriOverlay.screenshotKey" => return host != HostPlatform::Linux,

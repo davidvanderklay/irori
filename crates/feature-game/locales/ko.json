@@ -1120,5 +1120,7 @@
   "game.launch_problem.fix.protontricks": "protontricks 설치 명령 복사",
   "game.launch_problem.fix.redist_url": "{name} 다운로드",
   "game.launch_problem.hint.missing_native_libs": "시스템 라이브러리가 누락되었습니다: {libs}",
-  "game.mods.browse_store": "모드 스토어 둘러보기"
+  "game.mods.browse_store": "모드 스토어 둘러보기",
+  "game.sandbox.can_game_windows": "설치 폴더",
+  "game.menu.play_sandboxed": "샌드박스에서 실행"
 }

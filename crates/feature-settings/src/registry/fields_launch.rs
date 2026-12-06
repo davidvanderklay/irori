@@ -331,6 +331,10 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "isolate",
         "uac",
         "setup",
+        "firewall",
+        "wfp",
+        "persistent",
+        "temporary",
     ]),
     game(
         "iroriSandbox.noNetwork",
@@ -372,6 +376,27 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "privacy",
         "untrusted",
         "isolate",
+    ]),
+    game(
+        "panel.store-sandbox",
+        "settings.field.store_sandbox.label",
+        Launch,
+        "settings.group.sandbox",
+        Panel(PanelKind::StoreSandbox),
+    )
+    .help("settings.field.store_sandbox.help")
+    .tooltip("settings.field.store_sandbox.tip")
+    .keywords(&[
+        "sandbox",
+        "store",
+        "gog",
+        "epic",
+        "amazon",
+        "zoom",
+        "itch",
+        "sideload",
+        "default",
+        "per-store",
     ]),
     game(
         "verboseLogs",

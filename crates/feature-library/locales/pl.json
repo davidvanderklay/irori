@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Wybierz plik okładki",
   "library.sideload.preview.url_action": "Wklej URL lub ścieżkę obrazu",
   "library.sideload.quick_import": "Szybki import",
-  "library.sideload.scan_folder_chip": "Skanuj folder"
+  "library.sideload.scan_folder_chip": "Skanuj folder",
+  "library.sideload.sandbox.title": "Uruchom w piaskownicy",
+  "library.sideload.sandbox.help": "Izoluje dostęp do sieci lub folder domowy tej gry przy uruchomieniu.",
+  "library.sideload.sandbox.from_default": "Z ustawienia domyślnego Dodane ręcznie",
+  "library.sideload.sandbox.custom": "Własne dla tej gry",
+  "library.sideload.sandbox.no_network": "Blokuj sieć",
+  "library.sideload.sandbox.no_home": "Ukryj folder domowy",
+  "library.sideload.sandbox.reset": "Resetuj"
 }

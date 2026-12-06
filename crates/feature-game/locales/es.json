@@ -1120,5 +1120,7 @@
   "game.launch_problem.fix.protontricks": "Copiar comando de instalación de protontricks",
   "game.launch_problem.fix.redist_url": "Descargar {name}",
   "game.launch_problem.hint.missing_native_libs": "Librerías del sistema faltantes: {libs}",
-  "game.mods.browse_store": "Explorar tienda de Mods"
+  "game.mods.browse_store": "Explorar tienda de Mods",
+  "game.sandbox.can_game_windows": "Su carpeta de instalación",
+  "game.menu.play_sandboxed": "Ejecutar en entorno aislado"
 }

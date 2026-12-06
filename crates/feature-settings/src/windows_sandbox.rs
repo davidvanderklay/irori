@@ -6,15 +6,20 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex};
-use gpui_kit::{
-    Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window,
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
+use gpui_kit::{
+    Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, px,
+};
+use irori_core::FirewallMode;
 use irori_services::WindowsSandboxStatus;
 use irori_ui::i18n::t;
+use irori_ui::surface::hairline_color;
 use irori_ui::{backend, models};
 
-use crate::widgets::muted;
+use crate::widgets::{SegmentedOption, muted, segmented_choice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Busy {
@@ -26,7 +31,15 @@ enum Busy {
 pub(crate) struct WindowsSandboxPanel {
     status: Option<WindowsSandboxStatus>,
     busy: Busy,
+    updating_firewall: bool,
     _subscriptions: Vec<Subscription>,
+}
+
+fn firewall_mode_help_key(mode: FirewallMode) -> &'static str {
+    match mode {
+        FirewallMode::Persistent => "settings.windows_sandbox.firewall_mode.persistent_help",
+        FirewallMode::Temporary => "settings.windows_sandbox.firewall_mode.temporary_help",
+    }
 }
 
 impl WindowsSandboxPanel {
@@ -38,10 +51,46 @@ impl WindowsSandboxPanel {
         let mut this = Self {
             status: None,
             busy: Busy::Idle,
+            updating_firewall: false,
             _subscriptions: vec![sub],
         };
         this.refresh(window, cx);
         this
+    }
+
+    fn set_firewall_mode(
+        &mut self,
+        mode: FirewallMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let b = backend(cx);
+        if self.updating_firewall || b.settings.app().firewall_mode == mode {
+            return;
+        }
+        self.updating_firewall = true;
+        cx.notify();
+        let settings = b.settings.clone();
+        let task = irori_ui::run(cx, async move {
+            b.spawn_blocking(move || settings.update_app(move |app| app.firewall_mode = mode))
+                .await
+                .map_err(anyhow::Error::from)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.updating_firewall = false;
+                if let Err(err) = result {
+                    window.push_notification(
+                        Notification::error(format!("{err:#}"))
+                            .title(t("settings.windows_sandbox.firewall_mode.label")),
+                        cx,
+                    );
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -153,7 +202,7 @@ impl WindowsSandboxPanel {
 impl Render for WindowsSandboxPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.busy != Busy::Idle;
-        match self.status {
+        let status_row = match self.status {
             None => h_flex()
                 .items_center()
                 .gap_2()
@@ -219,6 +268,83 @@ impl Render for WindowsSandboxPanel {
                             .on_click(cx.listener(|this, _, window, cx| this.setup(window, cx))),
                     )
             }
-        }
+        };
+
+        let mode = backend(cx).settings.app().firewall_mode;
+        let fg = cx.theme().foreground;
+        let hairline = hairline_color(cx);
+        let firewall_options = [
+            (
+                "windows-sandbox-firewall-persistent",
+                FirewallMode::Persistent,
+                t("settings.windows_sandbox.firewall_mode.persistent"),
+            ),
+            (
+                "windows-sandbox-firewall-temporary",
+                FirewallMode::Temporary,
+                t("settings.windows_sandbox.firewall_mode.temporary"),
+            ),
+        ]
+        .into_iter()
+        .map(|(id, target_mode, label)| SegmentedOption {
+            id: id.into(),
+            debug_id: id.to_string(),
+            label,
+            selected: mode == target_mode,
+            on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                this.set_firewall_mode(target_mode, window, cx);
+            })),
+        });
+
+        let firewall_row = v_flex()
+            .w_full()
+            .pt_3()
+            .gap_1p5()
+            .border_t(px(1.0))
+            .border_color(hairline)
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        gpui_kit::div()
+                            .text_sm()
+                            .font_medium()
+                            .text_color(fg)
+                            .child(t("settings.windows_sandbox.firewall_mode.label")),
+                    )
+                    .child(segmented_choice(
+                        firewall_options,
+                        self.updating_firewall || busy,
+                        cx,
+                    )),
+            )
+            .child(muted(t(firewall_mode_help_key(mode)), cx));
+
+        v_flex()
+            .w_full()
+            .gap_3()
+            .child(status_row)
+            .child(firewall_row)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn firewall_mode_help_keys_match_modes() {
+        assert_eq!(
+            firewall_mode_help_key(FirewallMode::Persistent),
+            "settings.windows_sandbox.firewall_mode.persistent_help"
+        );
+        assert_eq!(
+            firewall_mode_help_key(FirewallMode::Temporary),
+            "settings.windows_sandbox.firewall_mode.temporary_help"
+        );
     }
 }

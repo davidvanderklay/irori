@@ -1,7 +1,7 @@
 //! Win32 account provisioning, named-pipe credential handoff, Winlogon sign-in
 //! hiding, and elevated `--sandbox-helper` entry point.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering, compiler_fence};
 
@@ -40,10 +40,8 @@ use windows_sys::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, 
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 use super::config::zeroize_bytes;
-use super::windows_acl::{
-    GrantError, firewall_block_netsh, firewall_clear_netsh, grant_paths_in_process,
-    lookup_account_sid,
-};
+use super::windows_acl::{GrantError, grant_paths_in_process, lookup_account_sid};
+use super::windows_firewall::{helper_firewall_block, helper_firewall_clear};
 use super::{
     HELPER_FLAG, HelperAction, PIPE_PREFIX, SANDBOX_USERNAME, SandboxSystem, parse_helper_args,
 };
@@ -232,13 +230,28 @@ impl SandboxSystem for SystemSandbox {
         }
     }
 
-    fn firewall_block(&self, rule: &str, program: &Path) -> Result<()> {
-        let prog = program.to_string_lossy();
-        run_elevated_and_wait(&["firewall-block", rule, &prog])
+    fn firewall_block(&self, persistent: bool, legacy_rules: &[String]) -> Result<()> {
+        let mode = if persistent {
+            "persistent"
+        } else {
+            "temporary"
+        };
+        let mut args: Vec<&str> = Vec::with_capacity(2 + legacy_rules.len());
+        args.push("firewall-block");
+        args.push(mode);
+        for r in legacy_rules {
+            args.push(r.as_str());
+        }
+        run_elevated_and_wait(&args)
     }
 
-    fn firewall_clear(&self, rule: &str) -> Result<()> {
-        run_elevated_and_wait(&["firewall-clear", rule])
+    fn firewall_clear(&self, legacy_rules: &[String]) -> Result<()> {
+        let mut args: Vec<&str> = Vec::with_capacity(1 + legacy_rules.len());
+        args.push("firewall-clear");
+        for r in legacy_rules {
+            args.push(r.as_str());
+        }
+        run_elevated_and_wait(&args)
     }
 
     fn teardown(&self, rules: &[String]) -> Result<()> {
@@ -422,15 +435,18 @@ pub fn helper_main(args: impl Iterator<Item = String>) -> i32 {
             Ok(()) => exit::OK,
             Err(_) => exit::GRANT_FAILED,
         },
-        HelperAction::FirewallBlock { rule, program } => {
-            if firewall_block_netsh(&rule, &program).is_ok() {
+        HelperAction::FirewallBlock {
+            persistent,
+            legacy_rules,
+        } => {
+            if helper_firewall_block(persistent, &legacy_rules).is_ok() {
                 exit::OK
             } else {
                 exit::FIREWALL_FAILED
             }
         }
-        HelperAction::FirewallClear { rule } => {
-            if firewall_clear_netsh(&rule).is_ok() {
+        HelperAction::FirewallClear { legacy_rules } => {
+            if helper_firewall_clear(&legacy_rules).is_ok() {
                 exit::OK
             } else {
                 exit::FIREWALL_FAILED
@@ -689,9 +705,7 @@ fn unhide_from_signin_screen() -> Result<()> {
 }
 
 fn helper_teardown(rules: &[String]) -> i32 {
-    for rule in rules {
-        let _ = firewall_clear_netsh(rule);
-    }
+    let _ = helper_firewall_clear(rules);
     let reg_ok = unhide_from_signin_screen().is_ok();
     let user_wide = wide(SANDBOX_USERNAME);
     // SAFETY: `user_wide` is NUL-terminated.

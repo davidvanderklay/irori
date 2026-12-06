@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Вибрати файл обкладинки",
   "library.sideload.preview.url_action": "Вставити URL або шлях до зображення",
   "library.sideload.quick_import": "Швидкий імпорт",
-  "library.sideload.scan_folder_chip": "Сканувати теку"
+  "library.sideload.scan_folder_chip": "Сканувати теку",
+  "library.sideload.sandbox.title": "Запустити в пісочниці",
+  "library.sideload.sandbox.help": "Ізолює мережевий доступ або домашню теку цієї гри під час запуску.",
+  "library.sideload.sandbox.from_default": "Зі стандартних для «Додано вручну»",
+  "library.sideload.sandbox.custom": "Власні для цієї гри",
+  "library.sideload.sandbox.no_network": "Блокувати мережу",
+  "library.sideload.sandbox.no_home": "Приховати домашню теку",
+  "library.sideload.sandbox.reset": "Скинути"
 }

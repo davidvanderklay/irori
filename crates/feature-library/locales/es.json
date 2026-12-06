@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Elegir archivo de portada",
   "library.sideload.preview.url_action": "Pegar URL o ruta de imagen",
   "library.sideload.quick_import": "Importación rápida",
-  "library.sideload.scan_folder_chip": "Escanear carpeta"
+  "library.sideload.scan_folder_chip": "Escanear carpeta",
+  "library.sideload.sandbox.title": "Ejecutar en entorno aislado",
+  "library.sideload.sandbox.help": "Aísla el acceso a la red o la carpeta personal de este juego al iniciarse.",
+  "library.sideload.sandbox.from_default": "Desde predeterminado de Añadido manualmente",
+  "library.sideload.sandbox.custom": "Personalizado para este juego",
+  "library.sideload.sandbox.no_network": "Bloquear la red",
+  "library.sideload.sandbox.no_home": "Ocultar carpeta personal",
+  "library.sideload.sandbox.reset": "Restablecer"
 }

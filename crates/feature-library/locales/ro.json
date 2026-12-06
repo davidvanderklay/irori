@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Alege fișierul de copertă",
   "library.sideload.preview.url_action": "Lipește URL-ul sau calea imaginii",
   "library.sideload.quick_import": "Import rapid",
-  "library.sideload.scan_folder_chip": "Scanează dosarul"
+  "library.sideload.scan_folder_chip": "Scanează dosarul",
+  "library.sideload.sandbox.title": "Rulează în sandbox",
+  "library.sideload.sandbox.help": "Izolează accesul la rețea sau folderul personal al acestui joc la lansare.",
+  "library.sideload.sandbox.from_default": "Din valoarea implicită Adăugat manual",
+  "library.sideload.sandbox.custom": "Personalizat pentru acest joc",
+  "library.sideload.sandbox.no_network": "Blochează rețeaua",
+  "library.sideload.sandbox.no_home": "Ascunde folderul personal",
+  "library.sideload.sandbox.reset": "Resetează"
 }

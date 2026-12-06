@@ -23,14 +23,14 @@ pub const SANDBOX_USERNAME: &str = "irori-sandbox";
 /// Required prefix for single-instance named pipes carrying setup passwords.
 pub const PIPE_PREFIX: &str = r"\\.\pipe\irori-sandbox-";
 
-/// Required prefix for outbound Windows Firewall rules managed by the sandbox.
+/// Required prefix for legacy `netsh` Windows Firewall rules managed by the sandbox.
 pub const FIREWALL_RULE_PREFIX: &str = "IroriSandbox-";
 
 /// Maximum number of paths accepted by a single `grant` helper call.
 const MAX_GRANT_PATHS: usize = 8;
 
-/// Maximum number of firewall rules accepted by a single `teardown` call.
-const MAX_TEARDOWN_RULES: usize = 64;
+/// Maximum number of legacy firewall rules accepted by a single helper call.
+pub(super) const MAX_TEARDOWN_RULES: usize = 64;
 
 /// Strictly typed commands accepted by `irori --sandbox-helper`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,11 +40,17 @@ pub enum HelperAction {
     Provision { pipe: String },
     /// Grant scoped Modify ACLs to `irori-sandbox` on each validated folder.
     Grant { paths: Vec<PathBuf> },
-    /// Add an outbound Windows Firewall block rule for `program`.
-    FirewallBlock { rule: String, program: PathBuf },
-    /// Delete an outbound Windows Firewall rule previously created by Irori.
-    FirewallClear { rule: String },
-    /// Remove the `irori-sandbox` account, sign-in registry entry, and rules.
+    /// Install SID-scoped WFP block filters for `irori-sandbox` across all 4
+    /// ALE layers, and remove any legacy `IroriSandbox-*` netsh rules.
+    FirewallBlock {
+        persistent: bool,
+        legacy_rules: Vec<String>,
+    },
+    /// Remove Irori's SID-scoped WFP filters and any legacy `IroriSandbox-*`
+    /// netsh rules.
+    FirewallClear { legacy_rules: Vec<String> },
+    /// Remove the `irori-sandbox` account, sign-in registry entry, WFP
+    /// filters, and any legacy `IroriSandbox-*` netsh rules.
     Teardown { rules: Vec<String> },
 }
 
@@ -147,8 +153,8 @@ pub fn valid_pipe_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
-/// Validate a Windows Firewall rule name so the helper can only touch rules
-/// created by Irori's sandbox.
+/// Validate a legacy Windows Firewall rule name so the helper can only touch
+/// rules created by earlier Irori sandbox releases.
 pub fn valid_firewall_rule(name: &str) -> bool {
     let Some(suffix) = name.strip_prefix(FIREWALL_RULE_PREFIX) else {
         return false;
@@ -160,7 +166,7 @@ pub fn valid_firewall_rule(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
-/// Deterministic Windows Firewall rule name scoped to `id`.
+/// Deterministic legacy Windows Firewall rule name scoped to `id`.
 pub fn firewall_rule_name(id: &GameId) -> String {
     let runner = id.runner.id();
     let app: String = id
@@ -239,7 +245,7 @@ pub fn validate_grant_path(
     Ok(resolved)
 }
 
-/// Validate an executable path before scoping a Windows Firewall block rule.
+/// Validate an executable path before passing it to legacy firewall helpers.
 pub fn validate_firewall_exe(path: &Path) -> Result<PathBuf> {
     if has_unsafe_path_chars(path) {
         bail!("Invalid executable path for sandbox firewall rule");
@@ -260,6 +266,20 @@ pub fn validate_firewall_exe(path: &Path) -> Result<PathBuf> {
         );
     }
     Ok(path.to_path_buf())
+}
+
+fn validate_legacy_rules(raw: &[String]) -> Result<Vec<String>> {
+    if raw.len() > MAX_TEARDOWN_RULES {
+        bail!("too many legacy firewall rules");
+    }
+    let mut rules = Vec::with_capacity(raw.len());
+    for rule in raw {
+        if !valid_firewall_rule(rule) {
+            bail!("invalid firewall rule name");
+        }
+        rules.push(rule.clone());
+    }
+    Ok(rules)
 }
 
 /// Parse and strictly validate CLI arguments passed to `--sandbox-helper`.
@@ -292,34 +312,26 @@ pub fn parse_helper_args(
             Ok(HelperAction::Grant { paths })
         }
         "firewall-block" => {
-            if rest.len() != 2 || !valid_firewall_rule(&rest[0]) {
+            let Some((mode_arg, legacy)) = rest.split_first() else {
                 bail!("invalid firewall-block arguments");
-            }
-            let program = validate_firewall_exe(Path::new(&rest[1]))?;
+            };
+            let persistent = match mode_arg.as_str() {
+                "persistent" => true,
+                "temporary" => false,
+                _ => bail!("invalid firewall-block mode"),
+            };
+            let legacy_rules = validate_legacy_rules(legacy)?;
             Ok(HelperAction::FirewallBlock {
-                rule: rest[0].clone(),
-                program,
+                persistent,
+                legacy_rules,
             })
         }
         "firewall-clear" => {
-            if rest.len() != 1 || !valid_firewall_rule(&rest[0]) {
-                bail!("invalid firewall-clear arguments");
-            }
-            Ok(HelperAction::FirewallClear {
-                rule: rest[0].clone(),
-            })
+            let legacy_rules = validate_legacy_rules(rest)?;
+            Ok(HelperAction::FirewallClear { legacy_rules })
         }
         "teardown" => {
-            if rest.len() > MAX_TEARDOWN_RULES {
-                bail!("too many firewall rules for teardown");
-            }
-            let mut rules = Vec::with_capacity(rest.len());
-            for rule in rest {
-                if !valid_firewall_rule(rule) {
-                    bail!("invalid firewall rule name in teardown");
-                }
-                rules.push(rule.clone());
-            }
+            let rules = validate_legacy_rules(rest)?;
             Ok(HelperAction::Teardown { rules })
         }
         _ => bail!("unknown sandbox helper subcommand"),

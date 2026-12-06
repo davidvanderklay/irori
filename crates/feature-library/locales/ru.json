@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Выбрать файл обложки",
   "library.sideload.preview.url_action": "Вставить URL изображения или путь",
   "library.sideload.quick_import": "Быстрый импорт",
-  "library.sideload.scan_folder_chip": "Сканировать папку"
+  "library.sideload.scan_folder_chip": "Сканировать папку",
+  "library.sideload.sandbox.title": "Запустить в песочнице",
+  "library.sideload.sandbox.help": "Изолирует доступ этой игры к сети или домашнюю папку при запуске.",
+  "library.sideload.sandbox.from_default": "По умолчанию из «Добавлено вручную»",
+  "library.sideload.sandbox.custom": "Свои для этой игры",
+  "library.sideload.sandbox.no_network": "Блокировать сеть",
+  "library.sideload.sandbox.no_home": "Скрыть домашнюю папку",
+  "library.sideload.sandbox.reset": "Сбросить"
 }

@@ -1120,5 +1120,7 @@
   "game.launch_problem.fix.protontricks": "protontricksインストールコマンドをコピー",
   "game.launch_problem.fix.redist_url": "{name} をダウンロード",
   "game.launch_problem.hint.missing_native_libs": "システムライブラリが不足しています: {libs}",
-  "game.mods.browse_store": "MODストアを見る"
+  "game.mods.browse_store": "MODストアを見る",
+  "game.sandbox.can_game_windows": "インストールフォルダー",
+  "game.menu.play_sandboxed": "サンドボックスで実行"
 }

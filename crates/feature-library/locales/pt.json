@@ -1385,5 +1385,12 @@
   "library.sideload.preview.upload_cover": "Escolher ficheiro de capa",
   "library.sideload.preview.url_action": "Colar URL ou caminho da imagem",
   "library.sideload.quick_import": "Importação rápida",
-  "library.sideload.scan_folder_chip": "Analisar pasta"
+  "library.sideload.scan_folder_chip": "Analisar pasta",
+  "library.sideload.sandbox.title": "Executar em sandbox",
+  "library.sideload.sandbox.help": "Isola o acesso à rede ou a pasta pessoal deste jogo ao arrancar.",
+  "library.sideload.sandbox.from_default": "A partir da predefinição Adicionado manualmente",
+  "library.sideload.sandbox.custom": "Personalizado para este jogo",
+  "library.sideload.sandbox.no_network": "Bloquear a rede",
+  "library.sideload.sandbox.no_home": "Ocultar pasta pessoal",
+  "library.sideload.sandbox.reset": "Repor"
 }

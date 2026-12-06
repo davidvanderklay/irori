@@ -1120,5 +1120,7 @@
   "game.launch_problem.fix.protontricks": "Installatieopdracht voor protontricks kopiëren",
   "game.launch_problem.fix.redist_url": "{name} downloaden",
   "game.launch_problem.hint.missing_native_libs": "Ontbrekende systeembibliotheken: {libs}",
-  "game.mods.browse_store": "Mod-winkel verkennen"
+  "game.mods.browse_store": "Mod-winkel verkennen",
+  "game.sandbox.can_game_windows": "Zijn installatiemap",
+  "game.menu.play_sandboxed": "Uitvoeren in sandbox"
 }
