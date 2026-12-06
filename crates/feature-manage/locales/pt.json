@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "Passo {step} de {total}",
   "manage.mod_store.fomod.back": "Retroceder",
   "manage.mod_store.fomod.next": "Seguinte",
-  "manage.mod_store.fomod.install": "Instalar"
+  "manage.mod_store.fomod.install": "Instalar",
+  "manage.steam_bottle.title": "Garrafa Steam do Windows",
+  "manage.steam_bottle.tip": "Analise, instale e inicie jogos Steam exclusivos para Windows no macOS através de uma garrafa do CrossOver, garrafa do Whisky ou prefixo Wine gerido pelo Irori. Os jogos nativos para macOS continuam a iniciar pelo Steam nativo.",
+  "manage.steam_bottle.create_managed": "Criar prefixo Steam gerido",
+  "manage.steam_bottle.open": "Abrir Steam na garrafa",
+  "manage.steam_bottle.select": "Selecionar",
+  "manage.steam_bottle.active": "Ativa",
+  "manage.steam_bottle.clear": "Limpar",
+  "manage.steam_bottle.rescan": "Detetar garrafas",
+  "manage.steam_bottle.empty": "Ainda não foram detetadas garrafas Steam do Windows no CrossOver, no Whisky nem nos prefixos do Irori. Crie um prefixo Steam gerido com um clique, ou instale o Steam numa garrafa do CrossOver ou Whisky e detete novamente.",
+  "manage.steam_bottle.games_zero": "Ainda sem jogos instalados",
+  "manage.steam_bottle.games_one": "1 jogo instalado",
+  "manage.steam_bottle.games_other": "{count} jogos instalados",
+  "manage.steam_bottle.selected_notice": "A usar a garrafa Steam do Windows “{name}”",
+  "manage.steam_bottle.cleared_notice": "Seleção da garrafa Steam do Windows limpa",
+  "manage.steam_bottle.created_notice": "Prefixo Steam do Windows gerido criado",
+  "manage.steam_bottle.create_failed": "Não foi possível criar o prefixo Steam gerido",
+  "manage.steam_bottle.open_failed": "Não foi possível abrir o Steam para Windows na garrafa"
 }

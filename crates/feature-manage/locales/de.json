@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "Schritt {step} von {total}",
   "manage.mod_store.fomod.back": "Zurück",
   "manage.mod_store.fomod.next": "Weiter",
-  "manage.mod_store.fomod.install": "Installieren"
+  "manage.mod_store.fomod.install": "Installieren",
+  "manage.steam_bottle.title": "Windows-Steam-Flasche",
+  "manage.steam_bottle.tip": "Durchsuchen, installieren und starten Sie reine Windows-Steam-Spiele unter macOS über eine CrossOver-Flasche, eine Whisky-Flasche oder ein von Irori verwaltetes Wine-Präfix. Native macOS-Steam-Spiele starten weiterhin über das native Steam.",
+  "manage.steam_bottle.create_managed": "Verwaltetes Steam-Präfix erstellen",
+  "manage.steam_bottle.open": "Steam in Flasche öffnen",
+  "manage.steam_bottle.select": "Auswählen",
+  "manage.steam_bottle.active": "Aktiv",
+  "manage.steam_bottle.clear": "Leeren",
+  "manage.steam_bottle.rescan": "Flaschen erkennen",
+  "manage.steam_bottle.empty": "Es wurden noch keine Windows-Steam-Flaschen in CrossOver, Whisky oder Irori-Präfixen gefunden. Erstellen Sie mit einem Klick ein verwaltetes Steam-Präfix oder installieren Sie Steam in einer CrossOver- oder Whisky-Flasche und suchen Sie erneut.",
+  "manage.steam_bottle.games_zero": "Noch keine installierten Spiele",
+  "manage.steam_bottle.games_one": "1 installiertes Spiel",
+  "manage.steam_bottle.games_other": "{count} installierte Spiele",
+  "manage.steam_bottle.selected_notice": "Windows-Steam-Flasche „{name}“ wird verwendet",
+  "manage.steam_bottle.cleared_notice": "Auswahl der Windows-Steam-Flasche aufgehoben",
+  "manage.steam_bottle.created_notice": "Verwaltetes Windows-Steam-Präfix erstellt",
+  "manage.steam_bottle.create_failed": "Das verwaltete Steam-Präfix konnte nicht erstellt werden",
+  "manage.steam_bottle.open_failed": "Windows-Steam konnte in der Flasche nicht geöffnet werden"
 }

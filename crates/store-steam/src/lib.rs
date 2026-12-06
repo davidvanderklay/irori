@@ -520,6 +520,11 @@ impl SteamStore {
                         }
                         existing.playtime_minutes =
                             existing.playtime_minutes.max(game.playtime_minutes);
+                        existing.playtime_windows_forever = existing
+                            .playtime_windows_forever
+                            .max(game.playtime_windows_forever);
+                        existing.playtime_mac_forever =
+                            existing.playtime_mac_forever.max(game.playtime_mac_forever);
                         existing.last_played = existing.last_played.max(game.last_played);
                         existing.hidden |= game.hidden;
                     }
@@ -1698,10 +1703,15 @@ impl Store for SteamStore {
         {
             return Ok(());
         }
+        self.prepare_native_for_action(app_name, action).await?;
         self.opener
             .open_link(&self.steam_dir(), &url)
             .await
             .context("Steam didn't open")
+    }
+
+    async fn install_in_bottle(&self, app_name: &str) -> Result<()> {
+        self.install_in_mac_bottle(app_name).await
     }
 
     /// The larger of what Steam recorded on this computer and what the

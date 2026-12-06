@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "ステップ {step} / {total}",
   "manage.mod_store.fomod.back": "戻る",
   "manage.mod_store.fomod.next": "次へ",
-  "manage.mod_store.fomod.install": "インストール"
+  "manage.mod_store.fomod.install": "インストール",
+  "manage.steam_bottle.title": "Windows Steam ボトル",
+  "manage.steam_bottle.tip": "CrossOver ボトル、Whisky ボトル、または Irori 管理の Wine プレフィックスを使って、macOS 上で Windows 専用 Steam ゲームのスキャン、インストール、起動を行います。ネイティブの macOS 用 Steam ゲームは引き続きネイティブの Steam で起動します。",
+  "manage.steam_bottle.create_managed": "管理対象の Steam プレフィックスを作成",
+  "manage.steam_bottle.open": "ボトル内の Steam を開く",
+  "manage.steam_bottle.select": "選択",
+  "manage.steam_bottle.active": "有効",
+  "manage.steam_bottle.clear": "解除",
+  "manage.steam_bottle.rescan": "ボトルを検出",
+  "manage.steam_bottle.empty": "CrossOver、Whisky、Irori プレフィックス内に Windows Steam ボトルがまだ見つかりません。ワンクリックで管理対象の Steam プレフィックスを作成するか、CrossOver または Whisky ボトルに Steam をインストールして再検出してください。",
+  "manage.steam_bottle.games_zero": "インストール済みのゲームはまだありません",
+  "manage.steam_bottle.games_one": "1 本のゲームをインストール済み",
+  "manage.steam_bottle.games_other": "{count} 本のゲームをインストール済み",
+  "manage.steam_bottle.selected_notice": "Windows Steam ボトル「{name}」を使用中",
+  "manage.steam_bottle.cleared_notice": "Windows Steam ボトルの選択を解除しました",
+  "manage.steam_bottle.created_notice": "管理対象の Windows Steam プレフィックスを作成しました",
+  "manage.steam_bottle.create_failed": "管理対象の Steam プレフィックスを作成できませんでした",
+  "manage.steam_bottle.open_failed": "ボトル内の Windows Steam を開けませんでした"
 }

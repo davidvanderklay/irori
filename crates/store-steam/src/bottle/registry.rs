@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{AppSettings, MacSteamBottleConfig, json_store};
+use irori_runtime::vdf::{self, Vdf};
 
 use super::steam_dir_in_bottle;
 
@@ -202,6 +203,43 @@ pub fn write_auto_login_user(bottle_prefix: &Path, account_name: &str) -> Result
     Ok(true)
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+struct RawAutoLoginState {
+    target_found: bool,
+    target_has_auto_login: bool,
+    target_has_most_recent: bool,
+    other_active: bool,
+}
+
+fn raw_vdf_field<'a>(entry: &'a Vdf, key: &str) -> &'a str {
+    entry
+        .get(key)
+        .and_then(Vdf::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+}
+
+fn inspect_raw_loginusers(text: &str, target_steamid: &str) -> RawAutoLoginState {
+    let doc = vdf::parse(text);
+    let Some(users) = doc.get("users").map(Vdf::entries) else {
+        return RawAutoLoginState::default();
+    };
+    let mut state = RawAutoLoginState::default();
+    for (steamid, entry) in users {
+        let trimmed = steamid.trim();
+        let has_auto_login = raw_vdf_field(entry, "AutoLogin") == "1";
+        let has_most_recent = raw_vdf_field(entry, "MostRecent") == "1";
+        if trimmed == target_steamid {
+            state.target_found = true;
+            state.target_has_auto_login = has_auto_login;
+            state.target_has_most_recent = has_most_recent;
+        } else if has_most_recent || has_auto_login {
+            state.other_active = true;
+        }
+    }
+    state
+}
+
 /// Switch the active Windows Steam account inside `bottle_prefix` by updating
 /// both `<bottle_steam>/config/loginusers.vdf` and `<bottle>/user.reg` with
 /// backups and read-back verification. Blocking.
@@ -218,9 +256,16 @@ pub fn switch_bottle_account(bottle_prefix: &Path, target_steamid: &str, now: u6
         crate::compat::login_switch::set_most_recent_user(text, target_steamid, now)
     })?;
 
+    let raw_vdf = std::fs::read_to_string(&vdf_file)
+        .with_context(|| format!("Could not verify {}", vdf_file.display()))?;
+    let raw_state = inspect_raw_loginusers(&raw_vdf, target_steamid);
+    if !raw_state.target_found || !raw_state.target_has_auto_login || raw_state.other_active {
+        bail!("Bottle loginusers.vdf read-back verification failed");
+    }
+
     let users = crate::compat::login_switch::local_users(&steam_dir);
     let target = users.iter().find(|u| u.steamid == target_steamid);
-    if vdf_changed && !target.is_some_and(|u| u.most_recent) {
+    if !target.is_some_and(|u| u.most_recent) {
         bail!("Bottle loginusers.vdf read-back verification failed");
     }
     let reg_changed = if let Some(user) = target
@@ -248,27 +293,41 @@ pub async fn prepare_bottle_account_for_launch(
     let prefix = config.expanded_prefix_path();
     let target_id = target_steamid.to_string();
     let lookup_prefix = prefix.clone();
-    let (target_user, current_reg_user) = tokio::task::spawn_blocking(move || {
-        let user = steam_dir_in_bottle(&lookup_prefix).and_then(|dir| {
-            crate::compat::login_switch::local_users(&dir)
-                .into_iter()
-                .find(|u| u.steamid == target_id)
-        });
+    let (users, raw_state, current_reg_user) = tokio::task::spawn_blocking(move || {
+        let steam_dir = steam_dir_in_bottle(&lookup_prefix);
+        let users = steam_dir
+            .as_deref()
+            .map(crate::compat::login_switch::local_users)
+            .unwrap_or_default();
+        let raw_state = steam_dir
+            .as_deref()
+            .and_then(|dir| std::fs::read_to_string(dir.join("config").join("loginusers.vdf")).ok())
+            .map(|text| inspect_raw_loginusers(&text, &target_id))
+            .unwrap_or_default();
         let reg_user = std::fs::read_to_string(user_reg_file(&lookup_prefix))
             .ok()
             .and_then(|text| read_auto_login_user(&text));
-        (user, reg_user)
+        (users, raw_state, reg_user)
     })
     .await?;
 
-    let Some(target_user) = target_user else {
+    let Some(target_user) = users.iter().find(|u| u.steamid == target_steamid) else {
         bail!(
             "Sign in to this account once inside the Windows Steam bottle with “Remember my password” enabled to switch to it automatically."
         );
     };
+    let other_active = users
+        .iter()
+        .any(|u| u.steamid != target_steamid && u.most_recent)
+        || raw_state.other_active;
     let reg_matches = target_user.account_name.is_empty()
         || current_reg_user.as_deref() == Some(target_user.account_name.as_str());
-    if target_user.most_recent && reg_matches {
+    if target_user.most_recent
+        && !other_active
+        && reg_matches
+        && (!target_user.remember_password
+            || (target_user.allow_auto_login && raw_state.target_has_auto_login))
+    {
         return Ok(false);
     }
     if !target_user.remember_password {

@@ -1506,5 +1506,22 @@
   "manage.epic.egl.sync_again": "Sincronizar novamente",
   "manage.epic.egl.synced": "Sincronizado com o Epic Games Launcher",
   "manage.epic.egl.unlink": "Desvincular",
-  "manage.epic.egl.unlinked": "Desvinculado do Epic Games Launcher"
+  "manage.epic.egl.unlinked": "Desvinculado do Epic Games Launcher",
+  "manage.steam_bottle.title": "Garrafa do Steam para Windows",
+  "manage.steam_bottle.tip": "Busque, instale e inicie jogos Steam exclusivos de Windows no macOS usando uma garrafa do CrossOver, garrafa do Whisky ou prefixo Wine gerenciado pelo Irori. Jogos nativos do macOS continuam abrindo pelo Steam nativo.",
+  "manage.steam_bottle.create_managed": "Criar prefixo Steam gerenciado",
+  "manage.steam_bottle.open": "Abrir Steam na garrafa",
+  "manage.steam_bottle.select": "Selecionar",
+  "manage.steam_bottle.active": "Ativa",
+  "manage.steam_bottle.clear": "Limpar",
+  "manage.steam_bottle.rescan": "Detectar garrafas",
+  "manage.steam_bottle.empty": "Nenhuma garrafa do Steam para Windows foi detectada no CrossOver, Whisky ou nos prefixos do Irori ainda. Crie um prefixo Steam gerenciado com um clique, ou instale o Steam em uma garrafa do CrossOver ou Whisky e detecte novamente.",
+  "manage.steam_bottle.games_zero": "Nenhum jogo instalado ainda",
+  "manage.steam_bottle.games_one": "1 jogo instalado",
+  "manage.steam_bottle.games_other": "{count} jogos instalados",
+  "manage.steam_bottle.selected_notice": "Usando a garrafa do Steam para Windows “{name}”",
+  "manage.steam_bottle.cleared_notice": "Seleção da garrafa do Steam para Windows limpa",
+  "manage.steam_bottle.created_notice": "Prefixo gerenciado do Steam para Windows criado",
+  "manage.steam_bottle.create_failed": "Não foi possível criar o prefixo Steam gerenciado",
+  "manage.steam_bottle.open_failed": "Não foi possível abrir o Windows Steam na garrafa"
 }

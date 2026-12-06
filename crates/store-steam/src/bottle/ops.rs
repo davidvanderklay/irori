@@ -1,10 +1,13 @@
-//! macOS Windows Steam bottle operations: runtime selection (Wine, CrossOver,
-//! GPTK, Whisky, Sikarugir), command construction (`-applaunch`, `steam://...`,
+//! macOS Windows Steam bottle operations: runtime selection (CrossOver,
+//! Sikarugir, Wine >= 9, Wine-Crossover FOSS), Wine version probing and
+//! validation, command construction (`-applaunch`, `steam://...`,
 //! `-shutdown`), scoped bottle shutdown, and explicit 1-click `SteamSetup.exe`
 //! installation into a managed `<prefixes>/Steam` prefix.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::LazyLock;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::{self, CommandSpec, RunOptions};
@@ -15,6 +18,7 @@ use irori_core::{
 use irori_runtime::discovery::{self, DiscoveredWine, WineSource};
 use irori_runtime::env::HostEnv;
 use irori_runtime::prefix::{self, WineCommand, WineContext};
+use parking_lot::Mutex;
 
 use super::{STEAM_SETUP_URL, paths, steam_exe_in_bottle};
 
@@ -24,14 +28,116 @@ const DEFAULT_WINDOWS_STEAM_EXE: &str = r"C:\Program Files (x86)\Steam\steam.exe
 /// How long to wait for a bottle's Windows `steam.exe` to exit after `-shutdown`.
 const BOTTLE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Pick the best available macOS Wine/CrossOver/GPTK/Sikarugir runtime for
-/// `preferred_kind` from discovered macOS installations.
+/// Maximum number of `<bin> --version` probe entries retained in memory.
+const WINE_VERSION_CACHE_CAP: usize = 64;
+
+/// Maximum time to wait for `<bin> --version` before giving up.
+const WINE_VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Default)]
+struct WineVersionCache {
+    tick: u64,
+    entries: HashMap<(PathBuf, Option<SystemTime>), (u64, Option<String>)>,
+}
+
+impl WineVersionCache {
+    fn get(&mut self, key: &(PathBuf, Option<SystemTime>)) -> Option<Option<String>> {
+        let entry = self.entries.get_mut(key)?;
+        self.tick = self.tick.wrapping_add(1);
+        entry.0 = self.tick;
+        Some(entry.1.clone())
+    }
+
+    fn insert(&mut self, key: (PathBuf, Option<SystemTime>), value: Option<String>) {
+        if !self.entries.contains_key(&key) && self.entries.len() >= WINE_VERSION_CACHE_CAP {
+            let oldest = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (used, _))| *used)
+                .map(|(k, _)| k.clone());
+            if let Some(oldest) = oldest {
+                self.entries.remove(&oldest);
+            }
+        }
+        self.tick = self.tick.wrapping_add(1);
+        self.entries.insert(key, (self.tick, value));
+    }
+}
+
+static WINE_VERSION_CACHE: LazyLock<Mutex<WineVersionCache>> = LazyLock::new(Mutex::default);
+
+/// Pick the best available macOS CrossOver/Sikarugir/Wine runtime for
+/// `preferred_kind` from discovered macOS installations. Never auto-selects
+/// `WineKind::Toolkit` (Apple Game Porting Toolkit / Whisky Wine 7.7) for
+/// managed or custom Steam bottles.
 pub fn select_best_mac_runtime(
     app: &AppSettings,
     preferred_kind: Option<MacSteamBottleKind>,
 ) -> Option<WineInstallation> {
     let found = discovery::mac_installations(app);
     pick_best_mac_runtime(&found, preferred_kind)
+}
+
+fn is_sikarugir_runtime(lower_name: &str, lower_bin: &str) -> bool {
+    lower_name.contains("sikarugir") || lower_bin.contains("/sikarugir/")
+}
+
+fn is_wine_crossover_foss(lower_name: &str, lower_bin: &str, lower_ver: &str) -> bool {
+    lower_name.contains("crossover")
+        || lower_bin.contains("wine-crossover")
+        || lower_ver.contains("crossover")
+}
+
+/// Parse `(major, minor)` from `<wine> --version` output (e.g. `"wine-9.0"`,
+/// `"wine-10.12 (Staging)"`, `"wine-8.0.1"`, `"wine-7.7"`).
+pub(crate) fn parse_wine_version(output: &str) -> Option<(u32, u32)> {
+    let line = output.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let rest = if let Some(idx) = line.to_ascii_lowercase().find("wine-") {
+        line.get(idx + 5..)?
+    } else {
+        line
+    };
+    parse_version_digits(rest)
+}
+
+/// Parse `(major, minor)` from a discovered Wine build's display name (e.g.
+/// `"Wine-Staging-macOS-10.0"`, `"Wine-Staging-latest (10.2)"`, `"Wine-GE-8-26"`).
+fn parse_wine_name_version(name: &str) -> Option<(u32, u32)> {
+    for token in name.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '[' | ']' | '/'))
+    {
+        if token.is_empty() {
+            continue;
+        }
+        // Prefer dotted versions like `10.0` or `8.0.1`.
+        for part in token.split('-') {
+            if part.contains('.')
+                && let Some(ver) = parse_version_digits(part)
+            {
+                return Some(ver);
+            }
+        }
+        let lower = token.to_ascii_lowercase();
+        for prefix in ["wine-ge-", "wine-"] {
+            if let Some(rest) = lower.strip_prefix(prefix)
+                && let Some(ver) = parse_version_digits(rest)
+            {
+                return Some(ver);
+            }
+        }
+    }
+    None
+}
+
+fn parse_version_digits(text: &str) -> Option<(u32, u32)> {
+    let mut parts = text.split(|c: char| !c.is_ascii_digit());
+    let first = parts.next().filter(|s| !s.is_empty())?;
+    let major: u32 = first.parse().ok()?;
+    let minor: u32 = parts
+        .next()
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    Some((major, minor))
 }
 
 /// Pure runtime selection over discovered macOS builds (testable offline).
@@ -41,6 +147,7 @@ pub(crate) fn pick_best_mac_runtime(
 ) -> Option<WineInstallation> {
     let score = |item: &DiscoveredWine| -> Option<u8> {
         let lower_name = item.installation.name.to_ascii_lowercase();
+        let lower_bin = item.installation.bin.to_ascii_lowercase();
         let kind = item.installation.kind;
         match preferred_kind {
             Some(MacSteamBottleKind::CrossOver) => match kind {
@@ -60,17 +167,29 @@ pub(crate) fn pick_best_mac_runtime(
             }
             Some(MacSteamBottleKind::Managed) | Some(MacSteamBottleKind::Custom) | None => {
                 // Managed/custom Wine prefixes use WINEPREFIX directly, so skip
-                // commercial CrossOver (which operates on named CrossOver bottles).
-                match kind {
-                    WineKind::Crossover => None,
-                    WineKind::Toolkit if item.source == WineSource::Irori => Some(0),
-                    WineKind::Wine if item.source == WineSource::Irori => Some(1),
-                    WineKind::Toolkit if item.source == WineSource::Heroic => Some(2),
-                    WineKind::Wine if item.source == WineSource::Heroic => Some(3),
-                    WineKind::Wine if lower_name.contains("sikarugir") => Some(4),
-                    WineKind::Toolkit => Some(5),
-                    WineKind::Wine => Some(6),
-                    WineKind::Proton => None,
+                // commercial CrossOver (which operates on named CrossOver bottles),
+                // Linux Proton, and WineKind::Toolkit (Wine 7.7 cannot run Steam).
+                if kind != WineKind::Wine {
+                    return None;
+                }
+                if is_sikarugir_runtime(&lower_name, &lower_bin) {
+                    return Some(0);
+                }
+                let crossover_foss = is_wine_crossover_foss(&lower_name, &lower_bin, "");
+                let parsed_ver = parse_wine_name_version(&item.installation.name);
+                if matches!(item.source, WineSource::Irori | WineSource::Heroic) && !crossover_foss
+                {
+                    return match parsed_ver {
+                        Some((major, _)) if major < 9 => Some(4),
+                        _ => Some(1),
+                    };
+                }
+                if crossover_foss {
+                    return Some(2);
+                }
+                match parsed_ver {
+                    Some((major, _)) if major < 9 => Some(4),
+                    _ => Some(3),
                 }
             }
         }
@@ -82,6 +201,116 @@ pub(crate) fn pick_best_mac_runtime(
         .filter_map(|(idx, item)| score(item).map(|s| (s, idx, &item.installation)))
         .min_by_key(|(s, idx, _)| (*s, *idx))
         .map(|(_, _, inst)| inst.clone())
+}
+
+/// Probe `<bin> --version` off the UI thread with a 5-second timeout and a
+/// bounded LRU cache keyed by `(PathBuf, Option<SystemTime>)`.
+pub(crate) async fn probe_wine_version(bin: &Path) -> Option<String> {
+    let bin_owned = bin.to_path_buf();
+    let probe_key = tokio::task::spawn_blocking(move || {
+        if !bin_owned.is_file() {
+            return None;
+        }
+        let mtime = std::fs::metadata(&bin_owned)
+            .and_then(|m| m.modified())
+            .ok();
+        let key = (bin_owned, mtime);
+        let cached = WINE_VERSION_CACHE.lock().get(&key);
+        Some((key, cached))
+    })
+    .await
+    .ok()
+    .flatten()?;
+
+    let (key, cached) = probe_key;
+    if let Some(hit) = cached {
+        return hit;
+    }
+
+    let spec = CommandSpec::new(&key.0).arg("--version");
+    let version = discovery::run_with_timeout(&spec, WINE_VERSION_PROBE_TIMEOUT)
+        .await
+        .and_then(|res| {
+            res.stdout
+                .lines()
+                .chain(res.stderr.lines())
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .map(str::to_string)
+        });
+    WINE_VERSION_CACHE.lock().insert(key, version.clone());
+    version
+}
+
+/// Validate that `runtime` can run modern Windows `steam.exe` inside `config`.
+/// Rejects `WineKind::Toolkit` (Apple Game Porting Toolkit / Whisky Wine 7.7)
+/// and incompatible Wine 7.x/8.x builds while permitting commercial CrossOver
+/// and `Wine-Crossover` FOSS (`wine-8.0.1`).
+pub(crate) fn check_bottle_runtime_compatibility(
+    config: &MacSteamBottleConfig,
+    runtime: &WineInstallation,
+    probed_version: Option<&str>,
+) -> Result<()> {
+    if config.kind == MacSteamBottleKind::CrossOver || runtime.kind == WineKind::Crossover {
+        return Ok(());
+    }
+    let lower_name = runtime.name.to_ascii_lowercase();
+    let lower_bin = runtime.bin.to_ascii_lowercase();
+    let lower_ver = probed_version
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let crossover_foss = is_wine_crossover_foss(&lower_name, &lower_bin, &lower_ver);
+    let fallback_label = if runtime.name.is_empty() {
+        runtime.bin.as_str()
+    } else {
+        runtime.name.as_str()
+    };
+    let label = probed_version
+        .filter(|v| !v.is_empty())
+        .unwrap_or(fallback_label);
+    let guidance =
+        "Select CrossOver, Sikarugir, Wine-Staging 9 or newer, or Wine-Crossover in Settings.";
+
+    if runtime.kind == WineKind::Toolkit {
+        bail!("This Wine runtime ({label}) cannot run Windows Steam. {guidance}");
+    }
+    if !crossover_foss {
+        let version = probed_version
+            .and_then(parse_wine_version)
+            .or_else(|| parse_wine_name_version(&runtime.name));
+        match version {
+            Some((major, _)) if major < 9 => {
+                bail!("Wine {major}.x ({label}) is too old for Windows Steam. {guidance}");
+            }
+            Some(_) => {}
+            None => {
+                if lower_bin.contains("whisky")
+                    || lower_bin.contains("game-porting-toolkit")
+                    || lower_bin.contains("gptk")
+                    || lower_name.contains("game-porting-toolkit")
+                    || lower_name.contains("gptk")
+                    || (lower_name.contains("whisky") && config.kind != MacSteamBottleKind::Whisky)
+                {
+                    bail!("This Wine runtime ({label}) cannot run Windows Steam. {guidance}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Async validation that probes `<bin> --version` off the UI thread (cached)
+/// before rejecting incompatible Wine builds for creating or launching `steam.exe`.
+pub(crate) async fn validate_bottle_runtime(
+    config: &MacSteamBottleConfig,
+    runtime: &WineInstallation,
+) -> Result<()> {
+    if config.kind == MacSteamBottleKind::CrossOver || runtime.kind == WineKind::Crossover {
+        return Ok(());
+    }
+    let bin = PathBuf::from(discovery::unquote(&runtime.bin));
+    let probed = probe_wine_version(&bin).await;
+    check_bottle_runtime_compatibility(config, runtime, probed.as_deref())
 }
 
 /// Resolve the [`WineInstallation`] to run commands inside `config`.
@@ -99,10 +328,10 @@ pub fn select_runtime_for_bottle(
             "CrossOver was not found in /Applications or ~/Applications. Install CrossOver or choose a custom Wine binary."
         }
         MacSteamBottleKind::Whisky => {
-            "No macOS Wine or Game Porting Toolkit runtime was found for this Whisky bottle. Install one in Settings > Wine & Proton."
+            "No compatible macOS Wine runtime was found for this Whisky bottle. Install Sikarugir, Wine-Staging 9 or newer, or CrossOver."
         }
         MacSteamBottleKind::Managed | MacSteamBottleKind::Custom => {
-            "No macOS Wine, Game Porting Toolkit, or Sikarugir runtime was found. Install a Wine build in Settings > Wine & Proton first."
+            "No compatible macOS Wine or Sikarugir runtime was found. Install Sikarugir, Wine-Staging 9 or newer, Wine-Crossover, or CrossOver."
         }
     })
 }
@@ -193,8 +422,17 @@ pub fn bottle_command(
         ..app.game.clone()
     };
     let wc = WineContext::new(runtime.clone(), prefix, false, PathBuf::new());
-    let mut argv = Vec::with_capacity(1 + steam_args.len());
+    let mut argv = Vec::with_capacity(2 + steam_args.len());
     argv.push(steam_exe);
+    let is_shutdown = steam_args
+        .iter()
+        .any(|a| a.eq_ignore_ascii_case("-shutdown"));
+    let has_no_cef_sandbox = steam_args
+        .iter()
+        .any(|a| a.eq_ignore_ascii_case("-no-cef-sandbox"));
+    if !is_shutdown && !has_no_cef_sandbox {
+        argv.push("-no-cef-sandbox".to_string());
+    }
     argv.extend(steam_args.iter().cloned());
     let mut cmd = WineCommand::new(argv);
     cmd.skip_prefix_check = true;
@@ -390,7 +628,7 @@ pub async fn shutdown_bottle_steam(config: &MacSteamBottleConfig, app: &AppSetti
 
 /// Explicitly create an Irori-managed Wine prefix (`<prefixes>/Steam`) and
 /// install Valve's official `SteamSetup.exe` into it using the best available
-/// macOS Wine/GPTK/Sikarugir runtime.
+/// macOS Wine/Sikarugir runtime.
 ///
 /// Always triggered by an explicit 1-click user action; never runs silently.
 pub async fn create_managed_bottle(
@@ -413,11 +651,19 @@ pub async fn create_managed_bottle(
         .await
         .context("runtime discovery failed")?
         .context(
-            "No macOS Wine, Game Porting Toolkit, or Sikarugir runtime was found. Install a Wine build in Settings > Wine & Proton first.",
+            "No compatible macOS Wine or Sikarugir runtime was found. Install Sikarugir, Wine-Staging 9 or newer, Wine-Crossover, or CrossOver.",
         )?,
     };
 
     let prefix = app.wine_prefixes_root().join("Steam");
+    let pending_cfg = MacSteamBottleConfig {
+        kind: MacSteamBottleKind::Managed,
+        bottle_name: Some("Steam".to_string()),
+        prefix_path: prefix.clone(),
+        wine_bin: Some(PathBuf::from(discovery::unquote(&runtime.bin))),
+        enabled: true,
+    };
+    validate_bottle_runtime(&pending_cfg, &runtime).await?;
     let cache_dir = Paths::get().store_cache_dir(Runner::Steam).join("bottle");
     tokio::fs::create_dir_all(&cache_dir)
         .await

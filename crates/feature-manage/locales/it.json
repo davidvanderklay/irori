@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "Passaggio {step} di {total}",
   "manage.mod_store.fomod.back": "Indietro",
   "manage.mod_store.fomod.next": "Avanti",
-  "manage.mod_store.fomod.install": "Installa"
+  "manage.mod_store.fomod.install": "Installa",
+  "manage.steam_bottle.title": "Bottiglia Steam Windows",
+  "manage.steam_bottle.tip": "Scansiona, installa e avvia giochi Steam solo per Windows su macOS tramite una bottiglia CrossOver, una bottiglia Whisky o un prefisso Wine gestito da Irori. I giochi Steam nativi per macOS continuano ad avviarsi con Steam nativo.",
+  "manage.steam_bottle.create_managed": "Crea prefisso Steam gestito",
+  "manage.steam_bottle.open": "Apri Steam nella bottiglia",
+  "manage.steam_bottle.select": "Seleziona",
+  "manage.steam_bottle.active": "Attiva",
+  "manage.steam_bottle.clear": "Cancella",
+  "manage.steam_bottle.rescan": "Rileva bottiglie",
+  "manage.steam_bottle.empty": "Non sono ancora state rilevate bottiglie Steam Windows in CrossOver, Whisky o nei prefissi Irori. Crea un prefisso Steam gestito con un clic oppure installa Steam in una bottiglia CrossOver o Whisky e rileva di nuovo.",
+  "manage.steam_bottle.games_zero": "Nessun gioco installato",
+  "manage.steam_bottle.games_one": "1 gioco installato",
+  "manage.steam_bottle.games_other": "{count} giochi installati",
+  "manage.steam_bottle.selected_notice": "Uso della bottiglia Steam Windows “{name}”",
+  "manage.steam_bottle.cleared_notice": "Selezione della bottiglia Steam Windows azzerata",
+  "manage.steam_bottle.created_notice": "Prefisso Windows Steam gestito creato",
+  "manage.steam_bottle.create_failed": "Impossibile creare il prefisso Steam gestito",
+  "manage.steam_bottle.open_failed": "Impossibile aprire Windows Steam nella bottiglia"
 }

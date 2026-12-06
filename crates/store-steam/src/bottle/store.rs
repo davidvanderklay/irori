@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use anyhow::{Context as _, Result};
 use irori_core::process::CommandSpec;
-use irori_core::{ClientAction, InstallPlatform, MacSteamBottleConfig, OpContext};
+use irori_core::{ClientAction, InstallPlatform, MacSteamBottleConfig, OpContext, Store as _};
 
 use super::DetectedBottle;
 use crate::{SteamStore, client};
@@ -37,6 +37,7 @@ impl SteamStore {
             .active_mac_bottle_config()
             .context("No Windows Steam bottle is configured")?;
         let runtime = super::select_runtime_for_bottle(&app, &cfg)?;
+        super::ops::validate_bottle_runtime(&cfg, &runtime).await?;
         let cmd = super::open_steam_command(&cfg, &app, &runtime)?;
         self.opener
             .open(&cmd)
@@ -61,6 +62,51 @@ impl SteamStore {
         super::create_managed_bottle(&app, None, ctx).await
     }
 
+    async fn prepare_bottle_for_action(
+        &self,
+        cfg: &MacSteamBottleConfig,
+        app_settings: &irori_core::AppSettings,
+        app_name: &str,
+    ) -> Result<()> {
+        if self.account_slots.read().len() > 1
+            && matches!(self.opener, client::Opener::System)
+            && let Some(target_slot) = self.resolve_launch_account(app_name)
+        {
+            let other_running = self.active_watches.load(Ordering::SeqCst) > 0;
+            super::prepare_bottle_account_for_launch(
+                cfg,
+                app_settings,
+                &target_slot.session.steamid,
+                other_running,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn prepare_native_for_action(
+        &self,
+        app_name: &str,
+        action: ClientAction,
+    ) -> Result<()> {
+        if matches!(
+            action,
+            ClientAction::Install | ClientAction::Verify | ClientAction::Uninstall
+        ) && self.account_slots.read().len() > 1
+            && matches!(self.opener, client::Opener::System)
+            && let Some(target_slot) = self.resolve_launch_account(app_name)
+        {
+            let other_running = self.active_watches.load(Ordering::SeqCst) > 0;
+            crate::compat::prepare_account_for_launch(
+                &self.steam_dir(),
+                &target_slot.session.steamid,
+                other_running,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     /// Prepare the active bottle account (when needed) and build the launch
     /// commands for a game installed inside the configured Windows Steam bottle.
     pub(crate) async fn prepare_bottle_launch_commands(
@@ -72,49 +118,137 @@ impl SteamStore {
         let cfg = self.active_mac_bottle_config().context(
             "This game is installed in a Windows Steam bottle that is no longer configured.",
         )?;
-        if self.account_slots.read().len() > 1
-            && matches!(self.opener, client::Opener::System)
-            && let Some(target_slot) = self.resolve_launch_account(app_name)
-        {
-            let other_running = self.active_watches.load(Ordering::SeqCst) > 0;
-            super::prepare_bottle_account_for_launch(
-                &cfg,
-                &app_settings,
-                &target_slot.session.steamid,
-                other_running,
-            )
+        self.prepare_bottle_for_action(&cfg, &app_settings, app_name)
             .await?;
-        }
+        let runtime = super::select_runtime_for_bottle(&app_settings, &cfg)?;
+        super::ops::validate_bottle_runtime(&cfg, &runtime).await?;
         client::bottle_launch_commands(&cfg, &app_settings, app_name, args)
     }
 
+    fn cached_os_playtime(&self, app_name: &str) -> Option<(u64, u64)> {
+        let slots = self.account_slots.read();
+        let mut found = false;
+        let mut win = 0u64;
+        let mut mac = 0u64;
+        for slot in slots.iter() {
+            if let Some(g) = slot.library.games.iter().find(|g| g.app_id == app_name) {
+                found = true;
+                win = win.max(g.playtime_windows_forever);
+                mac = mac.max(g.playtime_mac_forever);
+            }
+        }
+        found.then_some((win, mac))
+    }
+
+    async fn should_route_install_to_bottle(
+        &self,
+        cfg: &MacSteamBottleConfig,
+        app_name: &str,
+    ) -> bool {
+        // 1. Check cached ExtraInfo, or fetch store appdetails on demand once.
+        let cached = self.details.lock().get(app_name);
+        let details = match cached {
+            Some(info) => Some(info),
+            None => self.extra_info(app_name).await.ok(),
+        };
+        if let Some(info) = details
+            && !info.supported_platforms.is_empty()
+        {
+            return info.supported_platforms.contains(&InstallPlatform::Windows)
+                && !info.supported_platforms.contains(&InstallPlatform::Mac);
+        }
+
+        // 2. Fallback 1: local appinfo.vdf common.oslist.
+        if let Ok(app_id) = app_name.parse::<u32>() {
+            let mut dirs = vec![self.steam_dir()];
+            if let Some(bdir) = super::steam_dir_in_bottle(&cfg.expanded_prefix_path()) {
+                dirs.push(bdir);
+            }
+            if let Ok(Some(platforms)) = tokio::task::spawn_blocking(move || {
+                super::appinfo::read_platforms_from_steam_dirs(&dirs, app_id)
+            })
+            .await
+            {
+                return platforms.contains(&InstallPlatform::Windows)
+                    && !platforms.contains(&InstallPlatform::Mac);
+            }
+        }
+
+        // 3. Fallback 2: cached OwnedGame per-OS playtime.
+        if let Some((win, mac)) = self.cached_os_playtime(app_name) {
+            if win > 0 && mac == 0 {
+                return true;
+            }
+            if mac > 0 {
+                return false;
+            }
+        }
+
+        // 4. Fallback 3: platform still unknown on macOS with active bottle -> bottle.
+        true
+    }
+
     /// Route a `steam://` client action through the configured Windows Steam
-    /// bottle when the game is installed there or is a Windows-only install on
-    /// macOS. Returns `Ok(true)` if handled by the bottle.
+    /// bottle when the game is installed there or is a Windows-only / unknown
+    /// install on macOS. Returns `Ok(true)` if handled by the bottle.
     pub(crate) async fn try_bottle_client_action(
         &self,
         app_name: &str,
         action: ClientAction,
         url: &str,
     ) -> Result<bool> {
-        let in_bottle = self.library.read().bottle_apps.contains(app_name);
-        let windows_only_install = action == ClientAction::Install
-            && !self.library.read().manifests.contains_key(app_name)
-            && self.details.lock().get(app_name).is_some_and(|d| {
-                d.supported_platforms.contains(&InstallPlatform::Windows)
-                    && !d.supported_platforms.contains(&InstallPlatform::Mac)
-            });
-        if (in_bottle || windows_only_install)
-            && let Some(cfg) = self.active_mac_bottle_config()
-        {
-            let app_settings = (self.settings)();
-            let commands = client::bottle_link_commands(&cfg, &app_settings, url)?;
-            self.opener
-                .hand_over(commands)
-                .await
-                .context("Windows Steam in the bottle didn't open")?;
-            return Ok(true);
+        let Some(cfg) = self.active_mac_bottle_config() else {
+            return Ok(false);
+        };
+        let (in_bottle, installed_natively) = {
+            let lib = self.library.read();
+            let in_bottle = lib.bottle_apps.contains(app_name);
+            let installed_natively = !in_bottle && lib.manifests.contains_key(app_name);
+            (in_bottle, installed_natively)
+        };
+        let should_route = in_bottle
+            || (action == ClientAction::Install
+                && !installed_natively
+                && self.should_route_install_to_bottle(&cfg, app_name).await);
+        if !should_route {
+            return Ok(false);
         }
-        Ok(false)
+
+        let app_settings = (self.settings)();
+        if matches!(
+            action,
+            ClientAction::Install | ClientAction::Verify | ClientAction::Uninstall
+        ) {
+            self.prepare_bottle_for_action(&cfg, &app_settings, app_name)
+                .await?;
+        }
+        let runtime = super::select_runtime_for_bottle(&app_settings, &cfg)?;
+        super::ops::validate_bottle_runtime(&cfg, &runtime).await?;
+        let commands = client::bottle_link_commands(&cfg, &app_settings, url)?;
+        self.opener
+            .hand_over(commands)
+            .await
+            .context("Windows Steam in the bottle didn't open")?;
+        Ok(true)
+    }
+
+    /// Explicitly ask Windows Steam inside the active macOS bottle to install
+    /// `app_name`, regardless of native macOS support.
+    pub(crate) async fn install_in_mac_bottle(&self, app_name: &str) -> Result<()> {
+        let cfg = self
+            .active_mac_bottle_config()
+            .context("No Windows Steam bottle is configured")?;
+        let app_settings = (self.settings)();
+        self.prepare_bottle_for_action(&cfg, &app_settings, app_name)
+            .await?;
+        let runtime = super::select_runtime_for_bottle(&app_settings, &cfg)?;
+        super::ops::validate_bottle_runtime(&cfg, &runtime).await?;
+        let url = client::ClientLink::Install.url(app_name);
+        let commands = client::bottle_link_commands(&cfg, &app_settings, &url)?;
+        self.opener
+            .hand_over(commands)
+            .await
+            .context("Windows Steam in the bottle didn't open")?;
+        Ok(())
     }
 }

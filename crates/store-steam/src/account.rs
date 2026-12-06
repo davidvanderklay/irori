@@ -194,6 +194,10 @@ pub(crate) fn parse_login_input(input: &str) -> Result<Session> {
     Ok(session)
 }
 
+fn is_zero(v: &u64) -> bool {
+    *v == 0
+}
+
 /// One game of the account's library, as cached.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -201,6 +205,10 @@ pub(crate) struct LibraryGame {
     pub app_id: String,
     pub name: String,
     pub playtime_minutes: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub playtime_windows_forever: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub playtime_mac_forever: u64,
     /// Unix time.
     pub last_played: u64,
     /// The family member sharing it (SteamID64), for games the account
@@ -482,6 +490,8 @@ fn merge(owned: Vec<OwnedGame>, shared: Vec<SharedApp>, steamid: u64) -> Vec<Lib
             app_id: g.appid.to_string(),
             name: g.name,
             playtime_minutes: g.playtime_forever,
+            playtime_windows_forever: g.playtime_windows_forever,
+            playtime_mac_forever: g.playtime_mac_forever,
             last_played: g.rtime_last_played,
             shared_by: None,
             hidden: false,
@@ -501,6 +511,8 @@ fn merge(owned: Vec<OwnedGame>, shared: Vec<SharedApp>, steamid: u64) -> Vec<Lib
                 // timestamps; the account's own playtime comes from Steam's
                 // local files.
                 playtime_minutes: 0,
+                playtime_windows_forever: 0,
+                playtime_mac_forever: 0,
                 last_played: 0,
                 shared_by: a.owner_steamids.into_iter().next(),
                 hidden: false,
@@ -519,6 +531,32 @@ mod tests {
             "appid": appid, "name": name, "playtime_forever": minutes
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn library_game_deserializes_legacy_json_and_tracks_os_playtime() {
+        let legacy: LibraryGame = serde_json::from_str(
+            r#"{"appId":"620","name":"Portal 2","playtimeMinutes":95,"lastPlayed":100}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.playtime_windows_forever, 0);
+        assert_eq!(legacy.playtime_mac_forever, 0);
+        let serialized = serde_json::to_string(&legacy).unwrap();
+        assert!(!serialized.contains("playtimeWindowsForever"));
+        assert!(!serialized.contains("playtimeMacForever"));
+
+        let owned_win: OwnedGame = serde_json::from_value(serde_json::json!({
+            "appid": 1245620,
+            "name": "ELDEN RING",
+            "playtime_forever": 300,
+            "playtime_windows_forever": 300,
+            "playtime_mac_forever": 0
+        }))
+        .unwrap();
+        let merged = merge(vec![owned_win], vec![], 1);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].playtime_windows_forever, 300);
+        assert_eq!(merged[0].playtime_mac_forever, 0);
     }
 
     fn shared(appid: u32, name: &str, owners: &[&str]) -> SharedApp {

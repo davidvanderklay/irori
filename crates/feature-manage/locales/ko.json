@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "{step} / {total}단계",
   "manage.mod_store.fomod.back": "뒤로",
   "manage.mod_store.fomod.next": "다음",
-  "manage.mod_store.fomod.install": "설치"
+  "manage.mod_store.fomod.install": "설치",
+  "manage.steam_bottle.title": "Windows Steam 보틀",
+  "manage.steam_bottle.tip": "CrossOver 보틀, Whisky 보틀 또는 Irori가 관리하는 Wine 접두사를 통해 macOS에서 Windows 전용 Steam 게임을 스캔, 설치 및 실행합니다. 기본 macOS Steam 게임은 계속 기본 Steam으로 실행됩니다.",
+  "manage.steam_bottle.create_managed": "관리되는 Steam 접두사 만들기",
+  "manage.steam_bottle.open": "보틀에서 Steam 열기",
+  "manage.steam_bottle.select": "선택",
+  "manage.steam_bottle.active": "활성",
+  "manage.steam_bottle.clear": "지우기",
+  "manage.steam_bottle.rescan": "보틀 감지",
+  "manage.steam_bottle.empty": "CrossOver, Whisky 또는 Irori 접두사에서 Windows Steam 보틀을 아직 찾지 못했습니다. 한 번의 클릭으로 관리되는 Steam 접두사를 만들거나, CrossOver 또는 Whisky 보틀에 Steam을 설치한 뒤 다시 감지하세요.",
+  "manage.steam_bottle.games_zero": "설치된 게임이 아직 없습니다",
+  "manage.steam_bottle.games_one": "설치된 게임 1개",
+  "manage.steam_bottle.games_other": "설치된 게임 {count}개",
+  "manage.steam_bottle.selected_notice": "Windows Steam 보틀 “{name}” 사용 중",
+  "manage.steam_bottle.cleared_notice": "Windows Steam 보틀 선택을 해제했습니다",
+  "manage.steam_bottle.created_notice": "관리되는 Windows Steam 접두사를 만들었습니다",
+  "manage.steam_bottle.create_failed": "관리되는 Steam 접두사를 만들지 못했습니다",
+  "manage.steam_bottle.open_failed": "보틀에서 Windows Steam을 열지 못했습니다"
 }

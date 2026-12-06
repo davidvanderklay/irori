@@ -457,7 +457,11 @@ pub(crate) fn most_recent_steamid(steam_dir: &Path) -> Option<String> {
         let recent = user
             .get("MostRecent")
             .and_then(vdf::Vdf::as_str)
-            .is_some_and(|v| v.trim() == "1");
+            .is_some_and(|v| v.trim() == "1")
+            || user
+                .get("AutoLogin")
+                .and_then(vdf::Vdf::as_str)
+                .is_some_and(|v| v.trim() == "1");
         recent.then(|| valid_id(steamid)).flatten()
     }) {
         return Some(id);
@@ -540,3 +544,23 @@ pub(crate) fn local_art(steam_dir: &Path, app_id: &str) -> LocalArt {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod autologin_tests {
+    use super::*;
+
+    #[test]
+    fn detects_most_recent_steamid_with_newer_autologin_key() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("config")).unwrap();
+        std::fs::write(
+            dir.path().join("config/loginusers.vdf"),
+            "\"users\" { \"76561198000000011\" { \"AutoLogin\" \"0\" } \"76561198000000012\" { \"AutoLogin\" \"1\" } }",
+        )
+        .unwrap();
+        assert_eq!(
+            most_recent_steamid(dir.path()).as_deref(),
+            Some("76561198000000012")
+        );
+    }
+}

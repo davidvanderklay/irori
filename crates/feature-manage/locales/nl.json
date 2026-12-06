@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "Stap {step} van {total}",
   "manage.mod_store.fomod.back": "Terug",
   "manage.mod_store.fomod.next": "Volgende",
-  "manage.mod_store.fomod.install": "Installeren"
+  "manage.mod_store.fomod.install": "Installeren",
+  "manage.steam_bottle.title": "Windows Steam-bottle",
+  "manage.steam_bottle.tip": "Scan, installeer en start Windows-only Steam-games op macOS via een CrossOver-bottle, Whisky-bottle of door Irori beheerde Wine-prefix. Native macOS Steam-games blijven starten via native Steam.",
+  "manage.steam_bottle.create_managed": "Beheerde Steam-prefix maken",
+  "manage.steam_bottle.open": "Steam openen in bottle",
+  "manage.steam_bottle.select": "Selecteren",
+  "manage.steam_bottle.active": "Actief",
+  "manage.steam_bottle.clear": "Wissen",
+  "manage.steam_bottle.rescan": "Bottles detecteren",
+  "manage.steam_bottle.empty": "Er zijn nog geen Windows Steam-bottles gevonden in CrossOver, Whisky of Irori-prefixen. Maak met één klik een beheerde Steam-prefix aan, of installeer Steam in een CrossOver- of Whisky-bottle en detecteer opnieuw.",
+  "manage.steam_bottle.games_zero": "Nog geen geïnstalleerde games",
+  "manage.steam_bottle.games_one": "1 geïnstalleerde game",
+  "manage.steam_bottle.games_other": "{count} geïnstalleerde games",
+  "manage.steam_bottle.selected_notice": "Windows Steam-bottle “{name}” wordt gebruikt",
+  "manage.steam_bottle.cleared_notice": "Selectie van Windows Steam-bottle gewist",
+  "manage.steam_bottle.created_notice": "Beheerde Windows Steam-prefix aangemaakt",
+  "manage.steam_bottle.create_failed": "Kon de beheerde Steam-prefix niet aanmaken",
+  "manage.steam_bottle.open_failed": "Kon Windows Steam niet openen in de bottle"
 }

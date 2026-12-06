@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "Krok {step} z {total}",
   "manage.mod_store.fomod.back": "Zpět",
   "manage.mod_store.fomod.next": "Další",
-  "manage.mod_store.fomod.install": "Instalovat"
+  "manage.mod_store.fomod.install": "Instalovat",
+  "manage.steam_bottle.title": "Lahev Windows Steam",
+  "manage.steam_bottle.tip": "Prohledávejte, instalujte a spouštějte hry ze Steamu určené pouze pro Windows na macOS přes lahev CrossOver, lahev Whisky nebo Wine prefix spravovaný Irori. Nativní hry pro macOS se nadále spouštějí přes nativní Steam.",
+  "manage.steam_bottle.create_managed": "Vytvořit spravovaný Steam prefix",
+  "manage.steam_bottle.open": "Otevřít Steam v lahvi",
+  "manage.steam_bottle.select": "Vybrat",
+  "manage.steam_bottle.active": "Aktivní",
+  "manage.steam_bottle.clear": "Vymazat",
+  "manage.steam_bottle.rescan": "Zjistit lahve",
+  "manage.steam_bottle.empty": "V CrossOver, Whisky ani v prefixech Irori zatím nebyly nalezeny žádné lahve Windows Steam. Vytvořte spravovaný Steam prefix jedním kliknutím, nebo nainstalujte Steam do lahve CrossOver či Whisky a spusťte zjištění znovu.",
+  "manage.steam_bottle.games_zero": "Zatím žádné nainstalované hry",
+  "manage.steam_bottle.games_one": "1 nainstalovaná hra",
+  "manage.steam_bottle.games_other": "{count} nainstalovaných her",
+  "manage.steam_bottle.selected_notice": "Používá se lahev Windows Steam „{name}“",
+  "manage.steam_bottle.cleared_notice": "Výběr lahve Windows Steam byl vymazán",
+  "manage.steam_bottle.created_notice": "Spravovaný prefix Windows Steam byl vytvořen",
+  "manage.steam_bottle.create_failed": "Nepodařilo se vytvořit spravovaný Steam prefix",
+  "manage.steam_bottle.open_failed": "Nepodařilo se otevřít Windows Steam v lahvi"
 }

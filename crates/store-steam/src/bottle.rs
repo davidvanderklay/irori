@@ -4,6 +4,7 @@
 //! and shutdown operations, multi-account switching (`loginusers.vdf` +
 //! `user.reg`), and explicit 1-click `SteamSetup.exe` installation.
 
+mod appinfo;
 mod detect;
 mod ops;
 mod paths;

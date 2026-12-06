@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "Крок {step} із {total}",
   "manage.mod_store.fomod.back": "Назад",
   "manage.mod_store.fomod.next": "Далі",
-  "manage.mod_store.fomod.install": "Встановити"
+  "manage.mod_store.fomod.install": "Встановити",
+  "manage.steam_bottle.title": "Пляшка Windows Steam",
+  "manage.steam_bottle.tip": "Скануйте, установлюйте та запускайте ігри Steam лише для Windows на macOS через пляшку CrossOver, пляшку Whisky або префікс Wine під керуванням Irori. Нативні ігри Steam для macOS надалі запускаються через нативний Steam.",
+  "manage.steam_bottle.create_managed": "Створити керований префікс Steam",
+  "manage.steam_bottle.open": "Відкрити Steam у пляшці",
+  "manage.steam_bottle.select": "Вибрати",
+  "manage.steam_bottle.active": "Активна",
+  "manage.steam_bottle.clear": "Очистити",
+  "manage.steam_bottle.rescan": "Виявити пляшки",
+  "manage.steam_bottle.empty": "Пляшок Windows Steam у CrossOver, Whisky чи префіксах Irori ще не виявлено. Створіть керований префікс Steam в один клік або встановіть Steam у пляшку CrossOver чи Whisky й повторіть пошук.",
+  "manage.steam_bottle.games_zero": "Установлених ігор ще немає",
+  "manage.steam_bottle.games_one": "1 установлена гра",
+  "manage.steam_bottle.games_other": "Установлено ігор: {count}",
+  "manage.steam_bottle.selected_notice": "Використовується пляшка Windows Steam «{name}»",
+  "manage.steam_bottle.cleared_notice": "Вибір пляшки Windows Steam очищено",
+  "manage.steam_bottle.created_notice": "Створено керований префікс Windows Steam",
+  "manage.steam_bottle.create_failed": "Не вдалося створити керований префікс Steam",
+  "manage.steam_bottle.open_failed": "Не вдалося відкрити Windows Steam у пляшці"
 }

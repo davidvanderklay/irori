@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "Шаг {step} из {total}",
   "manage.mod_store.fomod.back": "Назад",
   "manage.mod_store.fomod.next": "Далее",
-  "manage.mod_store.fomod.install": "Установить"
+  "manage.mod_store.fomod.install": "Установить",
+  "manage.steam_bottle.title": "Бутылка Windows Steam",
+  "manage.steam_bottle.tip": "Сканируйте, устанавливайте и запускайте Steam-игры только для Windows на macOS через бутылку CrossOver, бутылку Whisky или префикс Wine под управлением Irori. Нативные игры Steam для macOS по-прежнему запускаются через нативный Steam.",
+  "manage.steam_bottle.create_managed": "Создать управляемый префикс Steam",
+  "manage.steam_bottle.open": "Открыть Steam в бутылке",
+  "manage.steam_bottle.select": "Выбрать",
+  "manage.steam_bottle.active": "Активна",
+  "manage.steam_bottle.clear": "Очистить",
+  "manage.steam_bottle.rescan": "Найти бутылки",
+  "manage.steam_bottle.empty": "Бутылки Windows Steam пока не найдены в CrossOver, Whisky или префиксах Irori. Создайте управляемый префикс Steam в один клик или установите Steam в бутылку CrossOver или Whisky и повторите поиск.",
+  "manage.steam_bottle.games_zero": "Установленных игр пока нет",
+  "manage.steam_bottle.games_one": "1 установленная игра",
+  "manage.steam_bottle.games_other": "Установлено игр: {count}",
+  "manage.steam_bottle.selected_notice": "Используется бутылка Windows Steam «{name}»",
+  "manage.steam_bottle.cleared_notice": "Выбор бутылки Windows Steam сброшен",
+  "manage.steam_bottle.created_notice": "Управляемый префикс Windows Steam создан",
+  "manage.steam_bottle.create_failed": "Не удалось создать управляемый префикс Steam",
+  "manage.steam_bottle.open_failed": "Не удалось открыть Windows Steam в бутылке"
 }

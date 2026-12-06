@@ -5,8 +5,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement,
-    Styled, Window, div, rems,
+    AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement,
+    Styled, WeakEntity, Window, div, rems,
 };
 use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner, StatusKind};
 use irori_ui::components::ProgressSummary;
@@ -152,13 +152,7 @@ impl GamePage {
                     .into_any_element(),
             );
         }
-        let bottle_active = m
-            .settings
-            .read(cx)
-            .app
-            .mac_steam_bottle
-            .as_ref()
-            .is_some_and(|b| b.is_active());
+        let bottle_active = bottle_is_active(cx);
         if needs_mac_steam_bottle_cta(
             cfg!(target_os = "macos"),
             game,
@@ -290,6 +284,64 @@ impl GamePage {
     }
 }
 
+/// Whether a macOS Windows Steam bottle is configured and enabled in settings.
+pub(super) fn bottle_is_active(cx: &App) -> bool {
+    models(cx)
+        .settings
+        .read(cx)
+        .app
+        .mac_steam_bottle
+        .as_ref()
+        .is_some_and(|b| b.is_active())
+}
+
+/// Whether the game menu should offer the explicit "Install in Windows bottle"
+/// item for `game` using the page's loaded store metadata when available.
+pub(super) fn menu_offers_windows_bottle(
+    game: &GameInfo,
+    page: Option<&WeakEntity<GamePage>>,
+    cx: &App,
+) -> bool {
+    let page_entity = page.and_then(|p| p.upgrade());
+    let extra = page_entity.as_ref().and_then(|p| p.read(cx).extra.ready());
+    can_install_in_windows_bottle(cfg!(target_os = "macos"), game, extra, bottle_is_active(cx))
+}
+
+/// Whether the Game Page should offer the secondary "Install in Windows bottle"
+/// action: on macOS, when an uninstalled Steam game with an active Windows
+/// bottle also supports native macOS (so primary "Install in Steam" targets
+/// macOS, while Windows-only and unknown-platform games already route to the
+/// bottle automatically).
+pub(crate) fn can_install_in_windows_bottle(
+    is_macos: bool,
+    game: &GameInfo,
+    extra: Option<&ExtraInfo>,
+    bottle_active: bool,
+) -> bool {
+    if !is_macos || game.is_installed || game.runner() != Runner::Steam || !bottle_active {
+        return false;
+    }
+    if let Some(info) = extra {
+        if !info.supported_platforms.is_empty() {
+            return info.supported_platforms.contains(&InstallPlatform::Windows)
+                && info.supported_platforms.contains(&InstallPlatform::Mac);
+        }
+        if !info.requirements.is_empty() {
+            let has_win = info
+                .requirements
+                .iter()
+                .any(|r| r.title.eq_ignore_ascii_case("Windows"));
+            let has_mac = info
+                .requirements
+                .iter()
+                .any(|r| r.title.eq_ignore_ascii_case("macOS"));
+            return has_win && has_mac;
+        }
+    }
+    game.platforms.contains(&InstallPlatform::Windows)
+        && game.platforms.contains(&InstallPlatform::Mac)
+}
+
 /// Whether the Game Page should show the 1-click "Set up Windows Steam bottle"
 /// CTA: on macOS, when viewing a Windows-only Steam game and no Windows Steam
 /// bottle is currently active.
@@ -333,7 +385,7 @@ pub(crate) fn needs_mac_steam_bottle_cta(
 mod tests {
     use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Requirement, Runner};
 
-    use super::needs_mac_steam_bottle_cta;
+    use super::{can_install_in_windows_bottle, needs_mac_steam_bottle_cta};
 
     fn steam_game() -> GameInfo {
         GameInfo {
@@ -408,6 +460,138 @@ mod tests {
             &gog,
             Some(&win_only),
             false
+        ));
+    }
+
+    #[test]
+    fn offers_secondary_bottle_install_only_for_dual_platform_uninstalled_steam_on_macos() {
+        let game = steam_game();
+        let mac_and_win = ExtraInfo {
+            supported_platforms: vec![InstallPlatform::Windows, InstallPlatform::Mac],
+            ..Default::default()
+        };
+        let mac_only = ExtraInfo {
+            supported_platforms: vec![InstallPlatform::Mac],
+            ..Default::default()
+        };
+        let win_only = ExtraInfo {
+            supported_platforms: vec![InstallPlatform::Windows],
+            ..Default::default()
+        };
+        let empty_extra = ExtraInfo::default();
+
+        // Dual-platform Steam game on macOS with active bottle -> offered.
+        assert!(can_install_in_windows_bottle(
+            true,
+            &game,
+            Some(&mac_and_win),
+            true
+        ));
+
+        // Requirements fallback when supported_platforms is absent.
+        let req_mac_and_win = ExtraInfo {
+            requirements: vec![
+                Requirement {
+                    title: "Windows".into(),
+                    minimum: "Windows 10".into(),
+                    recommended: String::new(),
+                },
+                Requirement {
+                    title: "macOS".into(),
+                    minimum: "macOS 13".into(),
+                    recommended: String::new(),
+                },
+            ],
+            ..Default::default()
+        };
+        assert!(can_install_in_windows_bottle(
+            true,
+            &game,
+            Some(&req_mac_and_win),
+            true
+        ));
+
+        // Mac-only, Windows-only, and unknown platform are excluded.
+        assert!(!can_install_in_windows_bottle(
+            true,
+            &game,
+            Some(&mac_only),
+            true
+        ));
+        assert!(!can_install_in_windows_bottle(
+            true,
+            &game,
+            Some(&win_only),
+            true
+        ));
+        assert!(!can_install_in_windows_bottle(true, &game, None, true));
+        assert!(!can_install_in_windows_bottle(
+            true,
+            &game,
+            Some(&empty_extra),
+            true
+        ));
+        let unknown_game = GameInfo {
+            platforms: Vec::new(),
+            ..game.clone()
+        };
+        assert!(!can_install_in_windows_bottle(
+            true,
+            &unknown_game,
+            None,
+            true
+        ));
+
+        // Non-macOS, bottle inactive, already installed, and non-Steam are excluded.
+        assert!(!can_install_in_windows_bottle(
+            false,
+            &game,
+            Some(&mac_and_win),
+            true
+        ));
+        assert!(!can_install_in_windows_bottle(
+            true,
+            &game,
+            Some(&mac_and_win),
+            false
+        ));
+        let installed = GameInfo {
+            is_installed: true,
+            ..game.clone()
+        };
+        assert!(!can_install_in_windows_bottle(
+            true,
+            &installed,
+            Some(&mac_and_win),
+            true
+        ));
+        let gog = GameInfo {
+            runner: Some(Runner::Gog),
+            ..game
+        };
+        assert!(!can_install_in_windows_bottle(
+            true,
+            &gog,
+            Some(&mac_and_win),
+            true
+        ));
+
+        // Empty ExtraInfo falls back to game.platforms; Mac-only ExtraInfo overrides dual game.platforms.
+        let dual_game = GameInfo {
+            platforms: vec![InstallPlatform::Windows, InstallPlatform::Mac],
+            ..steam_game()
+        };
+        assert!(can_install_in_windows_bottle(
+            true,
+            &dual_game,
+            Some(&empty_extra),
+            true
+        ));
+        assert!(!can_install_in_windows_bottle(
+            true,
+            &dual_game,
+            Some(&mac_only),
+            true
         ));
     }
 }

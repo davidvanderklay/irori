@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "第 {step} 步，共 {total} 步",
   "manage.mod_store.fomod.back": "上一步",
   "manage.mod_store.fomod.next": "下一步",
-  "manage.mod_store.fomod.install": "安裝"
+  "manage.mod_store.fomod.install": "安裝",
+  "manage.steam_bottle.title": "Windows Steam 容器",
+  "manage.steam_bottle.tip": "在 macOS 上透過 CrossOver 容器、Whisky 容器或 Irori 管理的 Wine 前綴掃描、安裝並啟動僅支援 Windows 的 Steam 遊戲。原生 macOS Steam 遊戲仍透過原生 Steam 啟動。",
+  "manage.steam_bottle.create_managed": "建立託管 Steam 前綴",
+  "manage.steam_bottle.open": "在容器中開啟 Steam",
+  "manage.steam_bottle.select": "選擇",
+  "manage.steam_bottle.active": "使用中",
+  "manage.steam_bottle.clear": "清除",
+  "manage.steam_bottle.rescan": "偵測容器",
+  "manage.steam_bottle.empty": "尚未在 CrossOver、Whisky 或 Irori 前綴中偵測到 Windows Steam 容器。可一鍵建立託管 Steam 前綴，或在 CrossOver 或 Whisky 容器中安裝 Steam 後重新偵測。",
+  "manage.steam_bottle.games_zero": "尚無已安裝的遊戲",
+  "manage.steam_bottle.games_one": "已安裝 1 款遊戲",
+  "manage.steam_bottle.games_other": "已安裝 {count} 款遊戲",
+  "manage.steam_bottle.selected_notice": "正在使用 Windows Steam 容器「{name}」",
+  "manage.steam_bottle.cleared_notice": "已清除 Windows Steam 容器選擇",
+  "manage.steam_bottle.created_notice": "已建立託管 Windows Steam 前綴",
+  "manage.steam_bottle.create_failed": "無法建立託管 Steam 前綴",
+  "manage.steam_bottle.open_failed": "無法在容器中開啟 Windows Steam"
 }

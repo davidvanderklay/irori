@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "Steg {step} av {total}",
   "manage.mod_store.fomod.back": "Tillbaka",
   "manage.mod_store.fomod.next": "Nästa",
-  "manage.mod_store.fomod.install": "Installera"
+  "manage.mod_store.fomod.install": "Installera",
+  "manage.steam_bottle.title": "Windows Steam-flaska",
+  "manage.steam_bottle.tip": "Skanna, installera och starta Steam-spel som bara finns för Windows på macOS via en CrossOver-flaska, Whisky-flaska eller ett Wine-prefix som hanteras av Irori. Inbyggda macOS Steam-spel startas fortfarande via inbyggda Steam.",
+  "manage.steam_bottle.create_managed": "Skapa hanterat Steam-prefix",
+  "manage.steam_bottle.open": "Öppna Steam i flaska",
+  "manage.steam_bottle.select": "Välj",
+  "manage.steam_bottle.active": "Aktiv",
+  "manage.steam_bottle.clear": "Rensa",
+  "manage.steam_bottle.rescan": "Upptäck flaskor",
+  "manage.steam_bottle.empty": "Inga Windows Steam-flaskor hittades i CrossOver, Whisky eller Irori-prefix ännu. Skapa ett hanterat Steam-prefix med ett klick, eller installera Steam i en CrossOver- eller Whisky-flaska och sök igen.",
+  "manage.steam_bottle.games_zero": "Inga installerade spel ännu",
+  "manage.steam_bottle.games_one": "1 installerat spel",
+  "manage.steam_bottle.games_other": "{count} installerade spel",
+  "manage.steam_bottle.selected_notice": "Använder Windows Steam-flaskan “{name}”",
+  "manage.steam_bottle.cleared_notice": "Valet av Windows Steam-flaska rensades",
+  "manage.steam_bottle.created_notice": "Skapade hanterat Windows Steam-prefix",
+  "manage.steam_bottle.create_failed": "Kunde inte skapa det hanterade Steam-prefixet",
+  "manage.steam_bottle.open_failed": "Kunde inte öppna Windows Steam i flaskan"
 }

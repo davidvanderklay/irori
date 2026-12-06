@@ -1392,5 +1392,22 @@
   "manage.mod_store.fomod.step": "Krok {step} z {total}",
   "manage.mod_store.fomod.back": "Wstecz",
   "manage.mod_store.fomod.next": "Dalej",
-  "manage.mod_store.fomod.install": "Zainstaluj"
+  "manage.mod_store.fomod.install": "Zainstaluj",
+  "manage.steam_bottle.title": "Butelka Windows Steam",
+  "manage.steam_bottle.tip": "Skanuj, instaluj i uruchamiaj gry Steam dostępne tylko dla Windows na macOS za pomocą butelki CrossOver, butelki Whisky lub prefiksu Wine zarządzanego przez Irori. Natywne gry Steam dla macOS nadal uruchamiają się przez natywny Steam.",
+  "manage.steam_bottle.create_managed": "Utwórz zarządzany prefiks Steam",
+  "manage.steam_bottle.open": "Otwórz Steam w butelce",
+  "manage.steam_bottle.select": "Wybierz",
+  "manage.steam_bottle.active": "Aktywna",
+  "manage.steam_bottle.clear": "Wyczyść",
+  "manage.steam_bottle.rescan": "Wykryj butelki",
+  "manage.steam_bottle.empty": "Nie wykryto jeszcze butelek Windows Steam w CrossOver, Whisky ani w prefiksach Irori. Utwórz zarządzany prefiks Steam jednym kliknięciem albo zainstaluj Steam w butelce CrossOver lub Whisky i wykryj ponownie.",
+  "manage.steam_bottle.games_zero": "Brak zainstalowanych gier",
+  "manage.steam_bottle.games_one": "1 zainstalowana gra",
+  "manage.steam_bottle.games_other": "Zainstalowane gry: {count}",
+  "manage.steam_bottle.selected_notice": "Używana jest butelka Windows Steam „{name}”",
+  "manage.steam_bottle.cleared_notice": "Wyczyszczono wybór butelki Windows Steam",
+  "manage.steam_bottle.created_notice": "Utworzono zarządzany prefiks Windows Steam",
+  "manage.steam_bottle.create_failed": "Nie udało się utworzyć zarządzanego prefiksu Steam",
+  "manage.steam_bottle.open_failed": "Nie udało się otworzyć Windows Steam w butelce"
 }
