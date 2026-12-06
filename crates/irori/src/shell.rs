@@ -1128,6 +1128,7 @@ pub fn notify_viewer_mode_blocked(window: &mut Window, cx: &mut App) {
         .title(t("shell.viewer_mode.blocked_title"))
         .action(|_, _, _| {
             Button::new("viewer-mode-exit-notice")
+                .debug_selector(|| "viewer-mode-exit-notice".into())
                 .small()
                 .outline()
                 .label(t("shell.viewer_mode.exit_action"))
@@ -1140,10 +1141,27 @@ pub fn notify_viewer_mode_blocked(window: &mut Window, cx: &mut App) {
     window.push_notification(note, cx);
 }
 
+/// If Viewer mode is active, notify the user with a one-click exit button and
+/// return `true` so the caller aborts the launch or install.
+pub(crate) fn block_in_viewer_mode(window: &mut Window, cx: &mut App) -> bool {
+    if !irori_ui::models::viewer_mode(cx) {
+        return false;
+    }
+    notify_viewer_mode_blocked(window, cx);
+    true
+}
+
+/// Install a game, refusing with a notice when Viewer mode is active.
+pub fn install_game(id: GameId, window: &mut Window, cx: &mut App) {
+    if block_in_viewer_mode(window, cx) {
+        return;
+    }
+    irori_game::ops::install(&id, window, cx);
+}
+
 /// Launch a game, reporting failures as a notification.
 pub fn launch_game(id: GameId, window: &mut Window, cx: &mut App) {
-    if irori_ui::models::viewer_mode(cx) {
-        notify_viewer_mode_blocked(window, cx);
+    if block_in_viewer_mode(window, cx) {
         return;
     }
     let b = irori_ui::backend(cx);

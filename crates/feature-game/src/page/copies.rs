@@ -94,14 +94,13 @@ impl GamePage {
             .collect();
         let ink = self.ink;
         let theme = cx.theme();
-        let viewer = irori_ui::models::viewer_mode(cx);
         let default = ids.first().cloned();
         let rows = copies.into_iter().enumerate().map(|(i, (copy, label))| {
             let id = copy.id();
             let current = id == self.id;
             let is_default = default.as_ref() == Some(&id);
             // The page's own primary action plays or installs this copy.
-            let action = (!current && !viewer)
+            let action = (!current)
                 .then(|| irori_ui::copies::copy_action(&copy, busy[i]))
                 .flatten();
             let text: SharedString = label.text().into();

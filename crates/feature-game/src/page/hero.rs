@@ -133,9 +133,7 @@ impl GamePage {
         };
         let top_left = top_left.outline().small().rounded(PILL);
         let top_right = self.render_hero_store_pill(game, store, cx);
-        let viewer = irori_ui::models::viewer_mode(cx);
-        let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
-        let primary = (!viewer || matches!(action, PrimaryAction::Stop)).then(|| {
+        let primary = self.primary_action(cx).map(|action| {
             let mut primary = div()
                 .debug_selector(|| "game-primary-action".into())
                 .rounded(PILL);
@@ -654,9 +652,7 @@ impl GamePage {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let viewer = irori_ui::models::viewer_mode(cx);
-        let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
-        let primary = (!viewer || matches!(action, PrimaryAction::Stop)).then(|| match action {
+        let primary = self.primary_action(cx).map(|action| match action {
             PrimaryAction::Play => self.render_play_pill(false, true, cx),
             other => self.render_primary(other, game, false, cx),
         });
@@ -736,6 +732,9 @@ impl GamePage {
         stacked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if irori_ui::models::viewer_mode(cx) && !matches!(action, PrimaryAction::Stop) {
+            return gpui_kit::Empty.into_any_element();
+        }
         let id = self.id.clone();
         let row: Div = if stacked {
             v_flex().gap_2()

@@ -816,7 +816,6 @@ impl BigPictureView {
             hidden: lib.is_hidden(&id),
             external: !id.runner.manages_installs(),
             needs_prepare: false,
-            viewer_mode: irori_ui::models::viewer_mode(cx),
         }
     }
 
@@ -1221,7 +1220,7 @@ impl BigPictureView {
                     self.activate_row(row, game, window, cx);
                 }
             }
-            GamepadInput::Alt if !state.viewer_mode || state.playing => {
+            GamepadInput::Alt => {
                 let main = main_action(state);
                 self.activate_action(main, game, window, cx);
             }
@@ -1462,17 +1461,6 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         let state = Self::game_state(&game, cx);
-        if state.viewer_mode
-            && !matches!(
-                action,
-                GameAction::Stop
-                    | GameAction::BackToGame
-                    | GameAction::CancelLaunch
-                    | GameAction::CancelDownload
-            )
-        {
-            return;
-        }
         if let Some(reason) = disabled_reason(action, state) {
             use gpui_kit::component::WindowExt as _;
             use gpui_kit::component::notification::Notification;

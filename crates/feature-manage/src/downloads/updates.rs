@@ -1,4 +1,7 @@
-//! Updates inside the unified downloads page: Irori self-update, games, and components.
+//! Updates inside the unified downloads page: Irori self-update banner,
+//! game updates (which enqueue into the download queue), and in-place or
+//! side-by-side component updates (Wine/Proton, translation layers, runtimes,
+//! emulators and RetroArch cores).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -138,7 +141,8 @@ impl DownloadsView {
 
     fn update_component(&self, id: String, cx: &mut Context<Self>) {
         let b = backend(cx);
-        // Outcomes reach the user as a notice and inline on the component's row.
+        // Outcomes reach the user as a notice (with rollback shortcut for
+        // in-place Wine updates) and inline on the component's row.
         run_infallible(cx, async move {
             let _ = b.update_component(&id).await;
         })
@@ -220,7 +224,8 @@ impl DownloadsView {
         alerts
     }
 
-    /// Dedicated top banner for an Irori self-update.
+    /// Dedicated top banner for an Irori self-update (kept apart from
+    /// "Update all" because applying it restarts the app).
     pub(super) fn render_irori(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let model = models(cx).app_update.read(cx);
         let status = model.status.clone();
@@ -491,7 +496,7 @@ impl DownloadsView {
         } else {
             let (update_id, update_title) = (id.clone(), title.clone());
             let (ignore_id, ignore_title) = (id.clone(), title.clone());
-            let mut btns = vec![
+            vec![
                 Button::new(ElementId::Name(format!("ignore-{key}").into()))
                     .ghost()
                     .small()
@@ -501,20 +506,15 @@ impl DownloadsView {
                         this.ignore_game(&ignore_id, &ignore_title, window, cx)
                     }))
                     .into_any_element(),
-            ];
-            if !irori_ui::models::viewer_mode(cx) {
-                btns.push(
-                    Button::new(ElementId::Name(format!("queue-update-{key}").into()))
-                        .small()
-                        .outline()
-                        .label(t("manage.updates.update"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.update_game(update_id.clone(), update_title.clone(), cx)
-                        }))
-                        .into_any_element(),
-                );
-            }
-            btns
+                Button::new(ElementId::Name(format!("queue-update-{key}").into()))
+                    .small()
+                    .outline()
+                    .label(t("manage.updates.update"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update_game(update_id.clone(), update_title.clone(), cx)
+                    }))
+                    .into_any_element(),
+            ]
         };
         let detail = queue::store_label(id.runner);
         h_flex()
@@ -730,18 +730,18 @@ impl DownloadsView {
                     }))
                     .into_any_element(),
             );
-            if !irori_ui::models::viewer_mode(cx) {
-                actions.push(
-                    Button::new(element("update"))
-                        .small()
-                        .outline()
-                        .label(t("manage.updates.update"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
+            actions.push(
+                Button::new(element("update"))
+                    .small()
+                    .outline()
+                    .label(t("manage.updates.update"))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| {
                             this.update_component(install.clone(), cx)
-                        }))
-                        .into_any_element(),
-                );
-            }
+                        }),
+                    )
+                    .into_any_element(),
+            );
         }
 
         let mut detail = format!("{} → {}", update.installed, update.latest);

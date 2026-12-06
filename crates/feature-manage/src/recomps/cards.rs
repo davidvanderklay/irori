@@ -231,7 +231,7 @@ pub(crate) fn render_featured_card(
                     row.child(div().text_xs().text_color(muted).child(s))
                 })
                 .child(div().flex_1())
-                .children(action_button(state, "feat", false, cx)),
+                .child(action_button(state, "feat", false)),
         )
         .context_menu(move |menu, _, cx| {
             build_card_menu(
@@ -346,8 +346,7 @@ pub(crate) fn render_poster_card(
         .or(entry.icon.as_deref());
     let alt_count = group.alternatives.len();
     let pending_setup = state.status == CardStatus::Installed && state.pending_setup;
-    let show_overlay =
-        !irori_ui::models::viewer_mode(cx) && (is_hovered || state.status == CardStatus::Busy);
+    let show_overlay = is_hovered || state.status == CardStatus::Busy;
     let runtime = runtime_dot_label(entry);
     let stars = entry.stars.filter(|&s| s > 0).map(format_stars);
     let detail_group = group.clone();
@@ -623,7 +622,7 @@ pub(crate) fn render_wide_card(
                     row.child(div().text_xs().text_color(muted).child(s))
                 })
                 .child(div().flex_1())
-                .children(action_button(state, "grid", false, cx)),
+                .child(action_button(state, "grid", false)),
         )
         .context_menu(move |menu, _, cx| {
             build_card_menu(
@@ -716,7 +715,7 @@ pub(crate) fn render_list_row(
         .when_some(stars, |row, s| {
             row.child(div().text_xs().text_color(muted).child(s))
         })
-        .children(action_button(state, "list", false, cx))
+        .child(action_button(state, "list", false))
         .context_menu(move |menu, _, cx| {
             build_card_menu(
                 menu,

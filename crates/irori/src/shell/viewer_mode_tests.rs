@@ -9,7 +9,6 @@ use gpui_kit::{
     AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     TestAppContext, VisualTestContext, Window, WindowBounds, WindowOptions, px, size,
 };
-use irori_core::{GameId, Runner};
 use irori_ui::models::models;
 
 use super::title_bar_tests;
@@ -134,6 +133,7 @@ fn launch_game_refuses_in_viewer_mode_with_notice(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     let launch_id = id.clone();
+    let install_id = id.clone();
     cx.update_window(handle, |_, window, cx| {
         window.clear_notifications(cx);
         super::launch_game(launch_id, window, cx);
@@ -142,8 +142,16 @@ fn launch_game_refuses_in_viewer_mode_with_notice(cx: &mut TestAppContext) {
             1,
             "Viewer mode launch guard should push one informational notice"
         );
+        window.clear_notifications(cx);
+        super::install_game(install_id, window, cx);
+        assert_eq!(
+            window.notifications(cx).len(),
+            1,
+            "Viewer mode install guard should push one informational notice"
+        );
+        assert!(!window.has_active_dialog(cx));
     })
-    .expect("launch guard");
+    .expect("launch and install guards");
     cx.run_until_parked();
 
     assert_eq!(
@@ -175,5 +183,4 @@ fn recent_games_for_tray_is_empty_in_viewer_mode(cx: &mut TestAppContext) {
         "recent tray list must be empty while Viewer mode is active"
     );
     backend.settings.update_app(|s| s.ui.viewer_mode = false);
-    let _ = GameId::new(Runner::Sideload, "");
 }

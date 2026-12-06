@@ -205,11 +205,9 @@ pub fn hooks() -> Hooks {
         }),
         show_unlocks: Some(Arc::new(irori_bigpicture::overlay::show_unlocks)),
         uninstall: Some(Arc::new(|id, window, cx| {
-            if irori_ui::models::viewer_mode(cx) {
-                crate::shell::notify_viewer_mode_blocked(window, cx);
-                return;
+            if !crate::shell::block_in_viewer_mode(window, cx) {
+                irori_game::open_uninstall_dialog(id, window, cx);
             }
-            irori_game::open_uninstall_dialog(id, window, cx);
         })),
         game_setup: Some(Arc::new(irori_settings::setup_card)),
         found_sources: Some(Arc::new(irori_manage::found_sources_view)),
@@ -222,21 +220,16 @@ pub fn hooks() -> Hooks {
                 .into()
         })),
         play: Some(Arc::new(|id, window, cx| {
-            if irori_ui::models::viewer_mode(cx) {
-                crate::shell::notify_viewer_mode_blocked(window, cx);
-                return;
+            if !crate::shell::block_in_viewer_mode(window, cx) {
+                irori_game::ops::play(&id, None, window, cx).detach();
             }
-            irori_game::ops::play(&id, None, window, cx).detach()
         })),
-        before_launch: Some(Arc::new(irori_game::before_recomp_launch)),
+        before_launch: Some(Arc::new(|id, params, window, cx| {
+            crate::shell::block_in_viewer_mode(window, cx)
+                || irori_game::before_recomp_launch(id, params, window, cx)
+        })),
         resolve_launch_error: Some(Arc::new(irori_game::resolve_recomp_launch_error)),
-        install: Some(Arc::new(|id, window, cx| {
-            if irori_ui::models::viewer_mode(cx) {
-                crate::shell::notify_viewer_mode_blocked(window, cx);
-                return;
-            }
-            irori_game::ops::install(&id, window, cx)
-        })),
+        install: Some(Arc::new(crate::shell::install_game)),
         troubleshoot: Some(Arc::new(irori_game::open_troubleshooter)),
         open_log_sheet: Some(Arc::new(irori_game::open_log_sheet)),
         open_mod_store: Some(Arc::new(|id, _w, cx| {

@@ -1245,7 +1245,7 @@ fn viewer_mode_hides_hero_primary_and_keeps_rating(cx: &mut TestAppContext) {
         );
     }
 
-    // Enable Viewer mode: primary Play/Install button disappears live.
+    // Enable Viewer mode: primary action disappears live across page state and hero.
     cx.update(|cx| {
         let settings = irori_ui::models(cx).settings.clone();
         settings.update(cx, |s, cx| {
@@ -1254,6 +1254,11 @@ fn viewer_mode_hides_hero_primary_and_keeps_rating(cx: &mut TestAppContext) {
         });
     });
     redraw(cx);
+    assert_eq!(
+        cx.read(|cx| page.read(cx).primary_action(cx)),
+        None,
+        "primary_action must be None in Viewer mode"
+    );
     {
         let mut vcx = VisualTestContext::from_window(handle, cx);
         vcx.run_until_parked();

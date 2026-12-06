@@ -344,7 +344,6 @@ pub fn menu_items(mut menu: PopupMenu, id: &GameId, cx: &App) -> PopupMenu {
     if copies.len() < 2 {
         return menu;
     }
-    let viewer = crate::models::viewer_mode(cx);
     let group = ids(&copies);
     let statuses = models(cx).statuses.read(cx);
     for copy in copies.iter().filter(|c| c.id() != *id) {
@@ -354,7 +353,7 @@ pub fn menu_items(mut menu: PopupMenu, id: &GameId, cx: &App) -> PopupMenu {
         let busy = statuses
             .kind(&copy_id)
             .is_some_and(irori_core::StatusKind::is_busy);
-        if !viewer && let Some(action) = copy_action(copy, busy) {
+        if let Some(action) = copy_action(copy, busy) {
             let run_id = copy_id.clone();
             menu = menu.item(
                 PopupMenuItem::new(action_label(action, &label))

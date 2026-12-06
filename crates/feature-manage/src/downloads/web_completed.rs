@@ -125,11 +125,10 @@ impl DownloadsView {
             }
         };
 
-        let viewer = irori_ui::models::viewer_mode(cx);
         // At most ONE primary CTA button per row.
         let primary_cta: Option<AnyElement> = match item.state {
             WebDownloadState::Done => match &item.post_action {
-                PostAction::Play(game_id) if !viewer && playable_game => {
+                PostAction::Play(game_id) if playable_game => {
                     let launching = play_status == Some(StatusKind::Launching);
                     let busy =
                         play_status.is_some_and(|k| k.is_busy() && k != StatusKind::Launching);
@@ -149,7 +148,7 @@ impl DownloadsView {
                             .into_any_element()
                     })
                 }
-                PostAction::InstallSetup { .. } if !viewer => {
+                PostAction::InstallSetup { .. } => {
                     let install_id = id.clone();
                     let install_title = item.title.clone();
                     let installing = self.installing_web.contains(&id);
@@ -170,7 +169,7 @@ impl DownloadsView {
                             .into_any_element(),
                     )
                 }
-                PostAction::AddToLibrary if !viewer => {
+                PostAction::AddToLibrary => {
                     let add_path = reveal_path.clone();
                     let sel_key = key.clone();
                     Some(
@@ -186,11 +185,7 @@ impl DownloadsView {
                             .into_any_element(),
                     )
                 }
-                PostAction::Play(_)
-                | PostAction::InstallSetup { .. }
-                | PostAction::AddToLibrary
-                | PostAction::ShowInFolder
-                | PostAction::None => {
+                PostAction::Play(_) | PostAction::ShowInFolder | PostAction::None => {
                     let show_path = reveal_path.clone();
                     Some(
                         Button::new(ElementId::Name(format!("web-show-{key}").into()))
@@ -203,7 +198,7 @@ impl DownloadsView {
                     )
                 }
             },
-            WebDownloadState::Failed | WebDownloadState::Canceled if !viewer => {
+            WebDownloadState::Failed | WebDownloadState::Canceled => {
                 let retry_id = id.clone();
                 Some(
                     Button::new(ElementId::Name(format!("web-retry-{key}").into()))

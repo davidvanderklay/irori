@@ -768,7 +768,11 @@ impl GamePage {
         let mut inputs = ActionInputs::from_game(game, status, queue, has_update);
         inputs.files_available = self.files_available;
         inputs.launch_pending = self.launch_pending;
-        Some(PrimaryAction::from_inputs(&inputs))
+        let action = PrimaryAction::from_inputs(&inputs);
+        if irori_ui::models::viewer_mode(cx) && !matches!(action, PrimaryAction::Stop) {
+            return None;
+        }
+        Some(action)
     }
 
     /// Run the primary action (the same command as the main button).
@@ -776,9 +780,6 @@ impl GamePage {
         let Some(action) = self.primary_action(cx) else {
             return;
         };
-        if irori_ui::models::viewer_mode(cx) && !matches!(action, PrimaryAction::Stop) {
-            return;
-        }
         match action {
             PrimaryAction::Install => crate::open_install_sheet(self.id.clone(), window, cx),
             PrimaryAction::Play => self.play(self.selected_option.clone(), window, cx),
