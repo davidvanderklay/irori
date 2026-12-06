@@ -10,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, px,
 };
-use irori_core::{AppSettings, Runner};
+use irori_core::{AppSettings, HostPlatform, Runner};
 use irori_ui::components::runner_icon;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::hairline_color;
@@ -22,13 +22,18 @@ pub(crate) enum StoreSandboxFlag {
     NoHome,
 }
 
-/// Supported storefronts shown in the per-store sandbox defaults panel.
-pub(crate) fn supported_sandbox_runners() -> Vec<Runner> {
+/// Supported storefronts shown in the per-store sandbox defaults panel for `host`.
+pub(crate) fn supported_sandbox_runners_for(host: HostPlatform) -> Vec<Runner> {
     Runner::ALL
         .iter()
         .copied()
-        .filter(|&runner| irori_runtime::sandbox::applies_to(runner))
+        .filter(|&runner| irori_runtime::sandbox::applies_to_on(host, runner))
         .collect()
+}
+
+/// Supported storefronts shown in the per-store sandbox defaults panel.
+pub(crate) fn supported_sandbox_runners() -> Vec<Runner> {
+    supported_sandbox_runners_for(HostPlatform::current())
 }
 
 pub(crate) fn toggle_store_sandbox(
@@ -294,16 +299,22 @@ mod tests {
 
     #[test]
     fn supported_runners_include_expected_storefronts_only() {
-        let runners = supported_sandbox_runners();
-        assert!(runners.contains(&Runner::Gog));
-        assert!(runners.contains(&Runner::Legendary));
-        assert!(runners.contains(&Runner::Nile));
-        assert!(runners.contains(&Runner::Zoom));
-        assert!(runners.contains(&Runner::Itch));
-        assert!(runners.contains(&Runner::Sideload));
-        assert!(runners.contains(&Runner::Xbox));
-        assert!(!runners.contains(&Runner::Steam));
-        assert!(!runners.contains(&Runner::Emulation));
+        for host in [HostPlatform::Linux, HostPlatform::Windows] {
+            let runners = supported_sandbox_runners_for(host);
+            assert!(runners.contains(&Runner::Gog));
+            assert!(runners.contains(&Runner::Legendary));
+            assert!(runners.contains(&Runner::Nile));
+            assert!(runners.contains(&Runner::Zoom));
+            assert!(runners.contains(&Runner::Itch));
+            assert!(runners.contains(&Runner::Sideload));
+            assert!(runners.contains(&Runner::Xbox));
+            assert!(!runners.contains(&Runner::Steam));
+            assert!(!runners.contains(&Runner::Emulation));
+        }
+        assert!(supported_sandbox_runners_for(HostPlatform::Mac).is_empty());
+
+        let current = supported_sandbox_runners();
+        assert_eq!(!current.is_empty(), cfg!(any(target_os = "linux", windows)));
     }
 
     #[test]
