@@ -90,9 +90,22 @@ pub(super) fn zeroize_u16(buf: &mut [u16]) {
 }
 
 /// Owned Win32 kernel handle closed on drop.
-pub(super) struct OwnedHandle(pub(super) HANDLE);
+///
+/// The inner `HANDLE` stays private and is read through [`OwnedHandle::as_raw`]
+/// so Rust 2021/2024 disjoint closure capture moves the whole `OwnedHandle`
+/// (which is `Send`) into threads/blocking tasks rather than copying the raw
+/// `*mut c_void` field.
+pub(super) struct OwnedHandle(HANDLE);
 
 impl OwnedHandle {
+    pub(super) fn new(raw: HANDLE) -> Self {
+        Self(raw)
+    }
+
+    pub(super) fn as_raw(&self) -> HANDLE {
+        self.0
+    }
+
     pub(super) fn is_valid(h: HANDLE) -> bool {
         !h.is_null() && h != INVALID_HANDLE_VALUE
     }
@@ -173,7 +186,7 @@ impl SandboxSystem for SystemSandbox {
             return Err(anyhow!(std::io::Error::last_os_error()))
                 .context("Could not create credential pipe for sandbox setup");
         }
-        let pipe = Arc::new(OwnedHandle(raw_pipe));
+        let pipe = Arc::new(OwnedHandle::new(raw_pipe));
         let cancel_event = create_manual_event()?;
         let cancel_for_thread = Arc::clone(&cancel_event);
         let pipe_for_thread = Arc::clone(&pipe);
@@ -186,8 +199,8 @@ impl SandboxSystem for SystemSandbox {
         });
 
         let helper_result = run_elevated_and_wait(&["provision", &pipe_name]);
-        // SAFETY: `cancel_event.0` is an open manual-reset event handle.
-        unsafe { SetEvent(cancel_event.0) };
+        // SAFETY: `cancel_event` holds an open manual-reset event handle.
+        unsafe { SetEvent(cancel_event.as_raw()) };
         let writer_result = writer
             .join()
             .unwrap_or_else(|_| Err(anyhow!("credential pipe thread panicked")));
@@ -243,7 +256,7 @@ fn create_manual_event() -> Result<Arc<OwnedHandle>> {
         return Err(anyhow!(std::io::Error::last_os_error()))
             .context("Could not create synchronization event");
     }
-    Ok(Arc::new(OwnedHandle(raw)))
+    Ok(Arc::new(OwnedHandle::new(raw)))
 }
 
 fn serve_password_over_pipe(
@@ -253,26 +266,26 @@ fn serve_password_over_pipe(
 ) -> Result<()> {
     let connect_event = create_manual_event()?;
     let mut ov = OVERLAPPED {
-        hEvent: connect_event.0,
+        hEvent: connect_event.as_raw(),
         ..Default::default()
     };
-    // SAFETY: `pipe.0` is an overlapped outbound named pipe and `ov` lives
+    // SAFETY: `pipe` is an overlapped outbound named pipe and `ov` lives
     // until `GetOverlappedResult` or `CancelIoEx` completes below.
-    let connected = unsafe { ConnectNamedPipe(pipe.0, &mut ov) };
+    let connected = unsafe { ConnectNamedPipe(pipe.as_raw(), &mut ov) };
     if connected == 0 {
         // SAFETY: reads error from the immediately preceding `ConnectNamedPipe`.
         let err = unsafe { GetLastError() };
         if err == ERROR_IO_PENDING {
-            let handles = [connect_event.0, cancel_event.0];
+            let handles = [connect_event.as_raw(), cancel_event.as_raw()];
             // SAFETY: both handles remain open for the duration of the wait.
             let woke =
                 unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, PIPE_CONNECT_TIMEOUT_MS) };
             if woke != WAIT_OBJECT_0 {
                 // SAFETY: cancels pending overlapped connect before `ov` drops.
-                unsafe { CancelIoEx(pipe.0, &ov) };
+                unsafe { CancelIoEx(pipe.as_raw(), &ov) };
                 let mut ignored = 0u32;
                 // SAFETY: waits for cancelled overlapped I/O to finish using `ov`.
-                let _ = unsafe { GetOverlappedResult(pipe.0, &ov, &mut ignored, 1) };
+                let _ = unsafe { GetOverlappedResult(pipe.as_raw(), &ov, &mut ignored, 1) };
                 if woke == WAIT_TIMEOUT {
                     bail!("Timed out waiting for the elevated sandbox helper");
                 }
@@ -280,7 +293,7 @@ fn serve_password_over_pipe(
             }
             let mut transferred = 0u32;
             // SAFETY: `connect_event` was signaled so `ov` completed.
-            if unsafe { GetOverlappedResult(pipe.0, &ov, &mut transferred, 0) } == 0 {
+            if unsafe { GetOverlappedResult(pipe.as_raw(), &ov, &mut transferred, 0) } == 0 {
                 return Err(anyhow!(std::io::Error::last_os_error()))
                     .context("Failed waiting for sandbox helper pipe connection");
             }
@@ -292,14 +305,14 @@ fn serve_password_over_pipe(
 
     let write_event = create_manual_event()?;
     let mut write_ov = OVERLAPPED {
-        hEvent: write_event.0,
+        hEvent: write_event.as_raw(),
         ..Default::default()
     };
     let mut written = 0u32;
     // SAFETY: `pw_bytes` and `write_ov` live until `GetOverlappedResult` completes.
     let ok = unsafe {
         WriteFile(
-            pipe.0,
+            pipe.as_raw(),
             pw_bytes.as_ptr(),
             pw_bytes.len() as u32,
             &mut written,
@@ -313,24 +326,24 @@ fn serve_password_over_pipe(
             return Err(anyhow!(std::io::Error::from_raw_os_error(err as i32)))
                 .context("Could not send password to sandbox helper");
         }
-        // SAFETY: `pipe.0` and `write_ov` remain valid while waiting.
-        if unsafe { GetOverlappedResult(pipe.0, &write_ov, &mut written, 1) } == 0 {
+        // SAFETY: `pipe` and `write_ov` remain valid while waiting.
+        if unsafe { GetOverlappedResult(pipe.as_raw(), &write_ov, &mut written, 1) } == 0 {
             return Err(anyhow!(std::io::Error::last_os_error()))
                 .context("Could not finish sending password to sandbox helper");
         }
     }
     // SAFETY: flushes and disconnects the single-instance pipe cleanly.
     unsafe {
-        let _ = FlushFileBuffers(pipe.0);
-        let _ = DisconnectNamedPipe(pipe.0);
+        let _ = FlushFileBuffers(pipe.as_raw());
+        let _ = DisconnectNamedPipe(pipe.as_raw());
     }
     Ok(())
 }
 
 fn run_elevated_and_wait(args: &[&str]) -> Result<()> {
     let process = run_elevated(args)?;
-    // SAFETY: `process.0` is an open handle from `ShellExecuteExW`.
-    let waited = unsafe { WaitForSingleObject(process.0, HELPER_TIMEOUT_MS) };
+    // SAFETY: `process` is an open handle from `ShellExecuteExW`.
+    let waited = unsafe { WaitForSingleObject(process.as_raw(), HELPER_TIMEOUT_MS) };
     if waited == WAIT_TIMEOUT {
         bail!("the Windows sandbox helper did not finish in time");
     }
@@ -339,8 +352,8 @@ fn run_elevated_and_wait(args: &[&str]) -> Result<()> {
             .context("Failed waiting for the Windows sandbox helper");
     }
     let mut code = 0u32;
-    // SAFETY: `process.0` is open and `code` is a live local.
-    if unsafe { GetExitCodeProcess(process.0, &mut code) } == 0 {
+    // SAFETY: `process` is open and `code` is a live local.
+    if unsafe { GetExitCodeProcess(process.as_raw(), &mut code) } == 0 {
         return Err(anyhow!(std::io::Error::last_os_error()))
             .context("Could not read sandbox helper exit status");
     }
@@ -389,7 +402,7 @@ fn run_elevated(args: &[&str]) -> Result<OwnedHandle> {
     if !OwnedHandle::is_valid(info.hProcess) {
         bail!("Could not track the Windows sandbox helper process");
     }
-    Ok(OwnedHandle(info.hProcess))
+    Ok(OwnedHandle::new(info.hProcess))
 }
 
 /// Entry point for `irori --sandbox-helper <args>` running elevated.
@@ -443,7 +456,7 @@ fn read_password_from_pipe(pipe_name: &str) -> Result<Vec<u8>> {
         return Err(anyhow!(std::io::Error::last_os_error()))
             .context("Could not open credential pipe");
     }
-    let handle = OwnedHandle(raw);
+    let handle = OwnedHandle::new(raw);
     let mut buf = vec![0u8; MAX_PIPE_PASSWORD_BYTES];
     let mut total = 0usize;
     loop {
@@ -454,7 +467,7 @@ fn read_password_from_pipe(pipe_name: &str) -> Result<Vec<u8>> {
         // SAFETY: `&mut buf[total..]` is valid for `buf.len() - total` bytes.
         let ok = unsafe {
             ReadFile(
-                handle.0,
+                handle.as_raw(),
                 buf.as_mut_ptr().add(total),
                 (buf.len() - total) as u32,
                 &mut read,
