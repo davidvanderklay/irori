@@ -8,6 +8,7 @@ mod detect;
 mod ops;
 mod paths;
 mod registry;
+mod store;
 #[cfg(test)]
 mod tests;
 

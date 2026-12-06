@@ -13,15 +13,18 @@ use super::ops::pick_best_mac_runtime;
 use super::*;
 
 fn create_steam_bottle(root: &Path) -> PathBuf {
-    let steam_dir = root.join("drive_c/Program Files (x86)/Steam");
-    std::fs::create_dir_all(steam_dir.join("steamapps/common")).unwrap();
+    let steam_dir = root
+        .join("drive_c")
+        .join("Program Files (x86)")
+        .join("Steam");
+    std::fs::create_dir_all(steam_dir.join("steamapps").join("common")).unwrap();
     std::fs::create_dir_all(steam_dir.join("config")).unwrap();
     std::fs::write(steam_dir.join("steam.exe"), b"MZ").unwrap();
     std::fs::create_dir_all(root.join("dosdevices")).unwrap();
     #[cfg(unix)]
     {
-        let _ = std::os::unix::fs::symlink("../drive_c", root.join("dosdevices/c:"));
-        let _ = std::os::unix::fs::symlink("/", root.join("dosdevices/z:"));
+        let _ = std::os::unix::fs::symlink("../drive_c", root.join("dosdevices").join("c:"));
+        let _ = std::os::unix::fs::symlink("/", root.join("dosdevices").join("z:"));
     }
     steam_dir
 }
@@ -45,14 +48,8 @@ fn translates_windows_paths_via_dosdevices_and_rejects_traversal() {
     let bottle = tmp.path().join("bottle");
     let steam_dir = create_steam_bottle(&bottle);
 
-    // Custom D: drive pointing at an external SSD folder.
-    let ext_drive = tmp.path().join("ExternalSSD");
-    let ext_lib = ext_drive.join("Games/SteamLibrary");
-    std::fs::create_dir_all(ext_lib.join("steamapps")).unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&ext_drive, bottle.join("dosdevices/d:")).unwrap();
-
-    // Standard C:\ path and case-insensitive segment resolution.
+    // Standard C:\ path and case-insensitive segment resolution returning
+    // canonical on-disk casing on both case-sensitive and case-insensitive filesystems.
     assert_eq!(
         windows_to_posix(&bottle, r"C:\Program Files (x86)\Steam"),
         Some(steam_dir.clone())
@@ -66,16 +63,21 @@ fn translates_windows_paths_via_dosdevices_and_rejects_traversal() {
         Some(steam_dir.clone())
     );
 
-    // Z:\ maps to POSIX root.
-    let z_path = format!("Z:{}", ext_lib.to_string_lossy().replace('/', "\\"));
-    assert_eq!(windows_to_posix(&bottle, &z_path), Some(ext_lib.clone()));
-
-    // Custom D:\ drive on Unix where symlinks are supported.
+    // POSIX root (Z:\) and custom dosdevices/d: symlinks on Unix/macOS.
     #[cfg(unix)]
-    assert_eq!(
-        windows_to_posix(&bottle, r"D:\games\steamlibrary"),
-        Some(ext_lib.clone())
-    );
+    {
+        let ext_drive = tmp.path().join("ExternalSSD");
+        let ext_lib = ext_drive.join("Games").join("SteamLibrary");
+        std::fs::create_dir_all(ext_lib.join("steamapps")).unwrap();
+        std::os::unix::fs::symlink(&ext_drive, bottle.join("dosdevices").join("d:")).unwrap();
+
+        let z_path = format!("Z:{}", ext_lib.to_string_lossy().replace('/', "\\"));
+        assert_eq!(windows_to_posix(&bottle, &z_path), Some(ext_lib.clone()));
+        assert_eq!(
+            windows_to_posix(&bottle, r"D:\games\steamlibrary"),
+            Some(ext_lib)
+        );
+    }
 
     // Rejects traversal, UNC, device paths, drive-relative paths, unknown drives, NUL bytes.
     for bad in [
@@ -104,29 +106,26 @@ fn parses_bottle_libraryfolders_vdf_and_scans_installed_games() {
     let steam_dir = create_steam_bottle(&bottle);
     write_manifest(&steam_dir, "1245620", "ELDEN RING", "ELDEN RING");
 
-    // Second library mapped via Z:\ and a malicious traversal entry that must be skipped.
-    let second = tmp.path().join("SecondLib");
+    // Second library under drive_c plus a malicious traversal entry that must be skipped.
+    let second = bottle.join("drive_c").join("Games").join("SteamLibrary");
     write_manifest(&second, "1086940", "Baldur's Gate 3", "Baldurs Gate 3");
-    let second_win = format!("Z:{}", second.to_string_lossy().replace('/', r"\\"));
 
-    let vdf = format!(
-        r#""libraryfolders"
-{{
+    let vdf = r#""libraryfolders"
+{
 	"0"
-	{{
+	{
 		"path"		"C:\\Program Files (x86)\\Steam"
-	}}
+	}
 	"1"
-	{{
-		"path"		"{second_win}"
-	}}
+	{
+		"path"		"C:\\Games\\SteamLibrary"
+	}
 	"2"
-	{{
+	{
 		"path"		"C:\\Steam\\..\\..\\evil"
-	}}
-}}"#
-    );
-    std::fs::write(steam_dir.join("steamapps/libraryfolders.vdf"), vdf).unwrap();
+	}
+}"#;
+    std::fs::write(steam_dir.join("steamapps").join("libraryfolders.vdf"), vdf).unwrap();
 
     let libs = bottle_libraries(&bottle);
     assert_eq!(libs.len(), 2);
@@ -138,12 +137,59 @@ fn parses_bottle_libraryfolders_vdf_and_scans_installed_games() {
     assert_eq!(apps[1].app_id, "1245620");
 }
 
+#[cfg(unix)]
+#[test]
+fn parses_bottle_libraryfolders_vdf_with_unix_z_drive_and_dosdevices_symlink() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bottle = tmp.path().join("SteamBottle");
+    let steam_dir = create_steam_bottle(&bottle);
+    write_manifest(&steam_dir, "1245620", "ELDEN RING", "ELDEN RING");
+
+    let z_lib = tmp.path().join("SecondLib");
+    write_manifest(&z_lib, "1086940", "Baldur's Gate 3", "Baldurs Gate 3");
+    let z_win = format!("Z:{}", z_lib.to_string_lossy().replace('/', r"\\"));
+
+    let d_drive = tmp.path().join("ExternalSSD");
+    let d_lib = d_drive.join("SteamLibrary");
+    write_manifest(&d_lib, "413150", "Stardew Valley", "Stardew Valley");
+    std::os::unix::fs::symlink(&d_drive, bottle.join("dosdevices").join("d:")).unwrap();
+
+    let vdf = format!(
+        r#""libraryfolders"
+{{
+	"0"
+	{{
+		"path"		"C:\\Program Files (x86)\\Steam"
+	}}
+	"1"
+	{{
+		"path"		"{z_win}"
+	}}
+	"2"
+	{{
+		"path"		"D:\\steamlibrary"
+	}}
+}}"#
+    );
+    std::fs::write(steam_dir.join("steamapps").join("libraryfolders.vdf"), vdf).unwrap();
+
+    let libs = bottle_libraries(&bottle);
+    assert_eq!(libs.len(), 3);
+
+    let apps = crate::scan::installed_apps_in_bottle(&bottle);
+    assert_eq!(apps.len(), 3);
+    assert!(apps.iter().all(|a| a.in_bottle && a.windows_build));
+    assert_eq!(apps[0].app_id, "1086940");
+    assert_eq!(apps[1].app_id, "1245620");
+    assert_eq!(apps[2].app_id, "413150");
+}
+
 #[test]
 fn detects_crossover_whisky_and_managed_bottles_and_skips_incomplete() {
     let tmp = tempfile::tempdir().unwrap();
-    let crossover_root = tmp.path().join("CrossOver/Bottles");
-    let whisky_root = tmp.path().join("Whisky/Bottles");
-    let managed_prefix = tmp.path().join("Prefixes/Steam");
+    let crossover_root = tmp.path().join("CrossOver").join("Bottles");
+    let whisky_root = tmp.path().join("Whisky").join("Bottles");
+    let managed_prefix = tmp.path().join("Prefixes").join("Steam");
 
     // 1. Valid CrossOver bottle with 1 game.
     let cx_steam = crossover_root.join("SteamCX");

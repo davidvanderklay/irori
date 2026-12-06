@@ -30,29 +30,35 @@ fn resolve_dos_drive(bottle_prefix: &Path, drive_letter: char) -> Option<PathBuf
     if !lower.is_ascii_lowercase() {
         return None;
     }
-    let dosdevices = bottle_prefix.join("dosdevices");
-    let link_name = format!("{lower}:");
-    let link_path = dosdevices.join(&link_name);
+    // Wine's `dosdevices/<letter>:` links only exist on Unix; on Windows,
+    // `Path::join("c:")` interprets `"c:"` as a drive prefix and drops
+    // `dosdevices` altogether.
+    #[cfg(unix)]
+    {
+        let dosdevices = bottle_prefix.join("dosdevices");
+        let link_name = format!("{lower}:");
+        let link_path = dosdevices.join(&link_name);
 
-    if let Ok(meta) = std::fs::symlink_metadata(&link_path) {
-        if meta.file_type().is_symlink() {
-            let target = std::fs::read_link(&link_path).ok()?;
-            let resolved = if target.is_absolute() {
-                normalize_lexical(&target)
-            } else {
-                normalize_lexical(&dosdevices.join(target))
-            };
-            return Some(resolved);
+        if let Ok(meta) = std::fs::symlink_metadata(&link_path) {
+            if meta.file_type().is_symlink() {
+                let target = std::fs::read_link(&link_path).ok()?;
+                let resolved = if target.is_absolute() {
+                    normalize_lexical(&target)
+                } else {
+                    normalize_lexical(&dosdevices.join(target))
+                };
+                return Some(resolved);
+            }
+            if meta.is_dir() {
+                return Some(link_path);
+            }
+            return None;
         }
-        if meta.is_dir() {
-            return Some(link_path);
-        }
-        return None;
     }
 
     match lower {
         'c' => {
-            let direct = bottle_prefix.join("drive_c");
+            let direct = resolve_existing_segments(bottle_prefix, &["drive_c"])?;
             direct.is_dir().then_some(direct)
         }
         'z' => Some(PathBuf::from("/")),
@@ -62,6 +68,7 @@ fn resolve_dos_drive(bottle_prefix: &Path, drive_letter: char) -> Option<PathBuf
 
 /// Lexically normalize `.` and `..` in an already-trusted symlink target
 /// (such as Wine's standard `dosdevices/c: -> ../drive_c`).
+#[cfg(unix)]
 fn normalize_lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for comp in path.components() {
@@ -121,20 +128,16 @@ pub fn windows_to_posix(bottle_prefix: &Path, win_path: &str) -> Option<PathBuf>
     Some(resolve_case_insensitive(&root, &segments))
 }
 
-/// Walk `segments` starting from `root`, matching existing directory entries
-/// case-insensitively on case-sensitive filesystems and appending any
-/// non-existent tail segments verbatim.
+/// Walk `segments` starting from `root`, resolving each existing segment to its
+/// canonical on-disk casing via `read_dir` (so both case-sensitive and
+/// case-insensitive filesystems such as APFS and NTFS return the real directory
+/// entry names) and appending any non-existent tail segments verbatim.
 pub fn resolve_case_insensitive(root: &Path, segments: &[&str]) -> PathBuf {
     let mut current = root.to_path_buf();
     let mut missing = false;
     for segment in segments {
         if missing {
             current.push(segment);
-            continue;
-        }
-        let exact = current.join(segment);
-        if exact.exists() {
-            current = exact;
             continue;
         }
         if let Some(matched) = find_entry_case_insensitive(&current, segment) {
@@ -152,25 +155,34 @@ pub fn resolve_case_insensitive(root: &Path, segments: &[&str]) -> PathBuf {
 pub(super) fn resolve_existing_segments(root: &Path, segments: &[&str]) -> Option<PathBuf> {
     let mut current = root.to_path_buf();
     for segment in segments {
-        let exact = current.join(segment);
-        if exact.exists() {
-            current = exact;
-            continue;
-        }
         current = find_entry_case_insensitive(&current, segment)?;
     }
     Some(current)
 }
 
 fn find_entry_case_insensitive(dir: &Path, wanted: &str) -> Option<PathBuf> {
-    let entries = std::fs::read_dir(dir).ok()?;
-    let mut matches: Vec<PathBuf> = entries
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(wanted))
-        .map(|e| e.path())
-        .collect();
-    matches.sort();
-    matches.into_iter().next()
+    match std::fs::read_dir(dir) {
+        Ok(entries) => {
+            let mut matches: Vec<PathBuf> = Vec::new();
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name == wanted {
+                    return Some(entry.path());
+                }
+                if name.to_string_lossy().eq_ignore_ascii_case(wanted) {
+                    matches.push(entry.path());
+                }
+            }
+            matches.sort();
+            matches.into_iter().next()
+        }
+        Err(_) => {
+            // Fall back to direct lookup when a parent directory is traversable
+            // but not listable (for example execute-only system dirs on macOS).
+            let exact = dir.join(wanted);
+            exact.exists().then_some(exact)
+        }
+    }
 }
 
 /// All existing Steam library roots inside `bottle_prefix`: the bottle's own
