@@ -738,7 +738,7 @@ async fn updatable_games_avoids_duplicate_full_refresh_and_rewrites() {
 fn forget_export_removes_egl_item_and_egstore_without_user_reg() {
     let tmp = tempfile::tempdir().unwrap();
     let prefix = tmp.path().join("egl-prefix");
-    let manifests = irori_epic_api::egl::manifests_dir(&prefix);
+    let manifests = egl_sync::linked_manifests_dir(&prefix);
     std::fs::create_dir_all(&manifests).unwrap();
     // Deliberately omit `user.reg` so `real_prefix` returns None and
     // `forget_export` must fall back to `prefix` just like `egl_export`.

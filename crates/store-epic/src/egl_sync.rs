@@ -50,7 +50,7 @@ fn windows_path(host: &str) -> String {
 
 /// On Windows the user selects EGL's native Data folder or its Manifests
 /// subfolder. On Wine hosts the selection remains the Wine prefix.
-fn linked_manifests_dir(root: &Path) -> PathBuf {
+pub(crate) fn linked_manifests_dir(root: &Path) -> PathBuf {
     if cfg!(windows) {
         if root
             .file_name()
