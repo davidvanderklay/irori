@@ -81,11 +81,15 @@ pub(crate) struct Shortcut {
 }
 
 /// Ids of the shortcuts within Irori's portal session.
+#[cfg(any(target_os = "linux", test))]
 const CLIP_ID: &str = "save-clip";
+#[cfg(any(target_os = "linux", test))]
 const SCREENSHOT_ID: &str = "screenshot";
+#[cfg(any(target_os = "linux", test))]
 const QUICK_LAUNCH_ID: &str = "quick-launch";
 
 /// Whether a portal shortcut list already contains any of Irori's shortcuts.
+#[cfg(any(target_os = "linux", test))]
 fn has_known_shortcut_ids<'a>(mut ids: impl Iterator<Item = &'a str>) -> bool {
     ids.any(|id| matches!(id, CLIP_ID | SCREENSHOT_ID | QUICK_LAUNCH_ID))
 }
