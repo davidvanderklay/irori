@@ -1412,5 +1412,14 @@
   "manage.steam_bottle.open_failed": "Kon Windows Steam niet openen in de bottle",
   "manage.steam_bottle.kill": "Bottle stoppen",
   "manage.steam_bottle.killed_notice": "Alle processen in de Windows Steam-bottle zijn gestopt",
-  "manage.steam_bottle.kill_failed": "Kon de Windows Steam-bottle niet stoppen"
+  "manage.steam_bottle.kill_failed": "Kon de Windows Steam-bottle niet stoppen",
+  "manage.steam_bottle.create_dialog.title": "Beheerde Steam-prefix aanmaken",
+  "manage.steam_bottle.create_dialog.runtime_label": "Wine-runtime",
+  "manage.steam_bottle.create_dialog.runtime_auto": "Automatisch (beste beschikbare)",
+  "manage.steam_bottle.create_dialog.runtime_help": "Kies welke compatibele macOS Wine- of Sikarugir-build deze Steam-prefix aanmaakt en uitvoert.",
+  "manage.steam_bottle.create_dialog.name_label": "Naam van prefixmap (optioneel)",
+  "manage.steam_bottle.create_dialog.name_placeholder": "Steam (automatisch)",
+  "manage.steam_bottle.create_dialog.name_help": "Laat leeg om Steam te gebruiken, of vul een naam in om meerdere prefixen naast elkaar te houden.",
+  "manage.steam_bottle.create_dialog.submit": "Prefix aanmaken",
+  "manage.steam_bottle.create_dialog.cancel": "Annuleren"
 }

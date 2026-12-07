@@ -1412,5 +1412,14 @@
   "manage.steam_bottle.open_failed": "보틀에서 Windows Steam을 열지 못했습니다",
   "manage.steam_bottle.kill": "보틀 강제 종료",
   "manage.steam_bottle.killed_notice": "Windows Steam 보틀의 모든 프로세스를 중지했습니다",
-  "manage.steam_bottle.kill_failed": "Windows Steam 보틀을 중지할 수 없습니다"
+  "manage.steam_bottle.kill_failed": "Windows Steam 보틀을 중지할 수 없습니다",
+  "manage.steam_bottle.create_dialog.title": "관리형 Steam 프리픽스 만들기",
+  "manage.steam_bottle.create_dialog.runtime_label": "Wine 런타임",
+  "manage.steam_bottle.create_dialog.runtime_auto": "자동 (사용 가능한 최적 버전)",
+  "manage.steam_bottle.create_dialog.runtime_help": "이 Steam 프리픽스를 생성하고 실행할 호환 macOS Wine 또는 Sikarugir 빌드를 선택합니다.",
+  "manage.steam_bottle.create_dialog.name_label": "프리픽스 폴더 이름 (선택)",
+  "manage.steam_bottle.create_dialog.name_placeholder": "Steam (자동)",
+  "manage.steam_bottle.create_dialog.name_help": "비워 두면 Steam을 사용하며, 이름을 입력하면 여러 프리픽스를 나란히 유지할 수 있습니다.",
+  "manage.steam_bottle.create_dialog.submit": "프리픽스 만들기",
+  "manage.steam_bottle.create_dialog.cancel": "취소"
 }

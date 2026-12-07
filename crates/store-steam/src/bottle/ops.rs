@@ -20,8 +20,12 @@ pub(crate) use super::runtime::probe_wine_version;
 #[cfg(test)]
 pub(crate) use super::runtime::{
     check_bottle_runtime_compatibility, parse_wine_version, pick_best_mac_runtime,
+    pick_mac_bottle_runtimes,
 };
-pub use super::runtime::{select_best_mac_runtime, select_runtime_for_bottle};
+pub use super::runtime::{
+    list_mac_bottle_runtimes, runtime_display_name, select_best_mac_runtime,
+    select_runtime_for_bottle,
+};
 pub(crate) use super::runtime::{select_runtime_for_bottle_async, validate_bottle_runtime};
 use super::{STEAM_SETUP_URL, paths, steam_exe_in_bottle};
 
@@ -365,14 +369,71 @@ pub async fn kill_bottle(config: &MacSteamBottleConfig, app: &AppSettings) -> Re
         .with_context(|| format!("Could not stop bottle {}", config.display_label()))
 }
 
+/// Resolve the folder name and path for a new Irori-managed Steam prefix under
+/// `prefixes_root`.
+///
+/// When `custom_name` is non-empty, sanitizes it for the folder name. When
+/// omitted, uses `Steam` if no managed Steam installation lives there yet, or
+/// derives a unique `Steam-<runtime>` name so users can keep multiple managed
+/// prefixes side by side to test different Wine engines.
+pub fn resolve_managed_prefix(
+    prefixes_root: &Path,
+    custom_name: Option<&str>,
+    runtime: &WineInstallation,
+) -> (String, PathBuf) {
+    let custom = custom_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(irori_core::paths::sanitize)
+        .filter(|s| !s.is_empty());
+    if let Some(name) = custom {
+        return (name.clone(), prefixes_root.join(&name));
+    }
+
+    let default_prefix = prefixes_root.join("Steam");
+    if steam_exe_in_bottle(&default_prefix).is_none() {
+        return ("Steam".to_string(), default_prefix);
+    }
+
+    let rt_suffix = irori_core::paths::sanitize(runtime.name.trim());
+    let base = if rt_suffix.is_empty() {
+        "Steam".to_string()
+    } else {
+        format!("Steam-{rt_suffix}")
+    };
+    if !prefixes_root.join(&base).exists() {
+        return (base.clone(), prefixes_root.join(&base));
+    }
+    for n in 2..=99 {
+        let candidate = format!("{base}-{n}");
+        let path = prefixes_root.join(&candidate);
+        if !path.exists() {
+            return (candidate, path);
+        }
+    }
+    (base.clone(), prefixes_root.join(&base))
+}
+
 /// Explicitly create an Irori-managed Wine prefix (`<prefixes>/Steam`) and
 /// install Valve's official `SteamSetup.exe` into it using the best available
-/// macOS Wine/Sikarugir runtime.
+/// macOS Wine/Sikarugir runtime (or `custom_wine`).
 ///
-/// Always triggered by an explicit 1-click user action; never runs silently.
+/// Always triggered by an explicit user action; never runs silently.
 pub async fn create_managed_bottle(
     app: &AppSettings,
     custom_wine: Option<WineInstallation>,
+    ctx: &OpContext,
+) -> Result<MacSteamBottleConfig> {
+    create_managed_bottle_named(app, custom_wine, None, ctx).await
+}
+
+/// Explicitly create an Irori-managed Wine prefix under `<prefixes>/<name>`
+/// using `custom_wine` (or the best available compatible macOS runtime) and
+/// install Valve's official `SteamSetup.exe` into it.
+pub async fn create_managed_bottle_named(
+    app: &AppSettings,
+    custom_wine: Option<WineInstallation>,
+    prefix_name: Option<&str>,
     ctx: &OpContext,
 ) -> Result<MacSteamBottleConfig> {
     if irori_core::net::working_offline() {
@@ -390,16 +451,25 @@ pub async fn create_managed_bottle(
         .await
         .context("runtime discovery failed")?
         .context(
-            "No compatible macOS Wine or Sikarugir runtime was found. Install Sikarugir, Wine-Staging 9 or newer, Wine-Crossover, or CrossOver.",
+            "No compatible macOS Wine or Sikarugir runtime was found. Install Sikarugir, Wine-Staging 9 or newer, or CrossOver.",
         )?,
     };
 
-    let prefix = app.wine_prefixes_root().join("Steam");
+    let prefixes_root = app.wine_prefixes_root();
+    let name_owned = prefix_name.map(str::to_string);
+    let rt_for_name = runtime.clone();
+    let (bottle_name, prefix) = tokio::task::spawn_blocking(move || {
+        resolve_managed_prefix(&prefixes_root, name_owned.as_deref(), &rt_for_name)
+    })
+    .await
+    .context("resolving managed prefix path failed")?;
+    let wine_bin = PathBuf::from(discovery::unquote(&runtime.bin));
+
     let pending_cfg = MacSteamBottleConfig {
         kind: MacSteamBottleKind::Managed,
-        bottle_name: Some("Steam".to_string()),
+        bottle_name: Some(bottle_name.clone()),
         prefix_path: prefix.clone(),
-        wine_bin: Some(PathBuf::from(discovery::unquote(&runtime.bin))),
+        wine_bin: Some(wine_bin.clone()),
         enabled: true,
     };
     validate_bottle_runtime(&pending_cfg, &runtime).await?;
@@ -452,11 +522,25 @@ pub async fn create_managed_bottle(
         );
     }
 
+    let meta_prefix = prefix.clone();
+    let meta_bin = wine_bin.clone();
+    if let Err(e) = tokio::task::spawn_blocking(move || {
+        super::detect::write_managed_meta(&meta_prefix, &meta_bin)
+    })
+    .await
+    .context("saving managed bottle metadata failed")?
+    {
+        tracing::warn!(
+            "could not persist managed bottle metadata in {}: {e:#}",
+            prefix.display()
+        );
+    }
+
     Ok(MacSteamBottleConfig {
         kind: MacSteamBottleKind::Managed,
-        bottle_name: Some("Steam".to_string()),
+        bottle_name: Some(bottle_name),
         prefix_path: prefix,
-        wine_bin: Some(PathBuf::from(discovery::unquote(&runtime.bin))),
+        wine_bin: Some(wine_bin),
         enabled: true,
     })
 }

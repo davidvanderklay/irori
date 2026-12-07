@@ -1412,5 +1412,14 @@
   "manage.steam_bottle.open_failed": "Impossible d’ouvrir Steam Windows dans la bouteille",
   "manage.steam_bottle.kill": "Arrêter la bottle",
   "manage.steam_bottle.killed_notice": "Tous les processus de la bottle Steam Windows ont été arrêtés",
-  "manage.steam_bottle.kill_failed": "Impossible d’arrêter la bottle Steam Windows"
+  "manage.steam_bottle.kill_failed": "Impossible d’arrêter la bottle Steam Windows",
+  "manage.steam_bottle.create_dialog.title": "Créer un préfixe Steam géré",
+  "manage.steam_bottle.create_dialog.runtime_label": "Moteur Wine",
+  "manage.steam_bottle.create_dialog.runtime_auto": "Automatique (meilleur disponible)",
+  "manage.steam_bottle.create_dialog.runtime_help": "Choisissez quelle version compatible de Wine ou Sikarugir sur macOS crée et exécute ce préfixe Steam.",
+  "manage.steam_bottle.create_dialog.name_label": "Nom du dossier du préfixe (facultatif)",
+  "manage.steam_bottle.create_dialog.name_placeholder": "Steam (auto)",
+  "manage.steam_bottle.create_dialog.name_help": "Laissez vide pour utiliser Steam, ou saisissez un nom pour conserver plusieurs préfixes côte à côte.",
+  "manage.steam_bottle.create_dialog.submit": "Créer le préfixe",
+  "manage.steam_bottle.create_dialog.cancel": "Annuler"
 }

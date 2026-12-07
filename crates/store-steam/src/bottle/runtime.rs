@@ -325,6 +325,88 @@ pub(crate) async fn select_runtime_for_bottle_async(
         .context("runtime discovery failed")?
 }
 
+/// List compatible macOS Wine/Sikarugir runtimes for creating or running a
+/// managed Windows Steam prefix, ordered from best to fallback (Sikarugir/WS12
+/// first, then Irori/Heroic Wine 9+, then system Wine 9+).
+pub fn list_mac_bottle_runtimes(app: &AppSettings) -> Vec<WineInstallation> {
+    let found = discovery::mac_installations(app);
+    pick_mac_bottle_runtimes(&found)
+}
+
+/// Pure ranked list of compatible macOS Wine builds for managed Steam prefixes
+/// (testable offline).
+pub(crate) fn pick_mac_bottle_runtimes(found: &[DiscoveredWine]) -> Vec<WineInstallation> {
+    let probe_cfg = MacSteamBottleConfig {
+        kind: MacSteamBottleKind::Managed,
+        ..Default::default()
+    };
+    let mut ranked: Vec<(u8, usize, &WineInstallation)> = found
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, item)| {
+            if item.installation.kind != WineKind::Wine {
+                return None;
+            }
+            if check_bottle_runtime_compatibility(&probe_cfg, &item.installation, None).is_err() {
+                return None;
+            }
+            let lower_name = item.installation.name.to_ascii_lowercase();
+            let lower_bin = item.installation.bin.to_ascii_lowercase();
+            let score = if is_sikarugir_runtime(&lower_name, &lower_bin) {
+                0
+            } else if matches!(item.source, WineSource::Irori | WineSource::Heroic) {
+                1
+            } else {
+                2
+            };
+            Some((score, idx, &item.installation))
+        })
+        .collect();
+    ranked.sort_by_key(|(s, idx, _)| (*s, *idx));
+
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(ranked.len());
+    for (_, _, inst) in ranked {
+        let key = discovery::unquote(&inst.bin).to_ascii_lowercase();
+        if !key.is_empty() && seen.insert(key) {
+            out.push(inst.clone());
+        }
+    }
+    out
+}
+
+/// Infer a human-readable Wine build name from a `bin/wine` path (e.g.
+/// `WS12WineSikarugir11.0_1`, `Wine-Staging-macOS-11.21`, `Wine Staging`).
+pub fn runtime_display_name(bin: &Path) -> Option<String> {
+    for ancestor in bin.parent()?.ancestors().take(6) {
+        let name = ancestor.file_name()?.to_string_lossy();
+        let trimmed = name.strip_suffix(".app").unwrap_or(&name);
+        if trimmed.is_empty() {
+            continue;
+        }
+        if matches!(
+            trimmed.to_ascii_lowercase().as_str(),
+            "bin"
+                | "wine"
+                | "resources"
+                | "contents"
+                | "sharedsupport"
+                | "crossover"
+                | "wswine.bundle"
+                | "usr"
+                | "local"
+                | "opt"
+                | "homebrew"
+                | "applications"
+                | "tools"
+        ) {
+            continue;
+        }
+        return Some(trimmed.to_string());
+    }
+    None
+}
+
 fn wine_installation_from_bin(bin: &Path, bottle_kind: MacSteamBottleKind) -> WineInstallation {
     let lower = bin.to_string_lossy().to_ascii_lowercase();
     let kind = if bottle_kind == MacSteamBottleKind::CrossOver
@@ -336,21 +418,9 @@ fn wine_installation_from_bin(bin: &Path, bottle_kind: MacSteamBottleKind) -> Wi
     } else {
         WineKind::Wine
     };
-    let inferred = bin
-        .parent()
-        .and_then(Path::parent)
-        .and_then(Path::file_name)
-        .map(|n| n.to_string_lossy().into_owned())
-        .filter(|n| {
-            !n.is_empty()
-                && !matches!(
-                    n.to_ascii_lowercase().as_str(),
-                    "wine" | "resources" | "crossover" | "wswine.bundle" | "usr" | "local"
-                )
-        });
     WineInstallation {
         bin: bin.to_string_lossy().into_owned(),
-        name: inferred.unwrap_or_else(|| bottle_kind.label().to_string()),
+        name: runtime_display_name(bin).unwrap_or_else(|| bottle_kind.label().to_string()),
         kind,
         wineserver: discovery::wineserver_for(bin).map(|p| p.to_string_lossy().into_owned()),
         ..Default::default()

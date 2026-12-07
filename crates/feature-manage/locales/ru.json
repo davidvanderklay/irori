@@ -1412,5 +1412,14 @@
   "manage.steam_bottle.open_failed": "Не удалось открыть Windows Steam в бутылке",
   "manage.steam_bottle.kill": "Завершить bottle",
   "manage.steam_bottle.killed_notice": "Все процессы в bottle Windows Steam остановлены",
-  "manage.steam_bottle.kill_failed": "Не удалось остановить bottle Windows Steam"
+  "manage.steam_bottle.kill_failed": "Не удалось остановить bottle Windows Steam",
+  "manage.steam_bottle.create_dialog.title": "Создать управляемый префикс Steam",
+  "manage.steam_bottle.create_dialog.runtime_label": "Среда Wine",
+  "manage.steam_bottle.create_dialog.runtime_auto": "Автоматически (лучшая доступная)",
+  "manage.steam_bottle.create_dialog.runtime_help": "Выберите совместимую сборку Wine или Sikarugir для macOS, которая создаст и запустит этот префикс Steam.",
+  "manage.steam_bottle.create_dialog.name_label": "Имя папки префикса (необязательно)",
+  "manage.steam_bottle.create_dialog.name_placeholder": "Steam (авто)",
+  "manage.steam_bottle.create_dialog.name_help": "Оставьте пустым для Steam или введите имя, чтобы держать несколько префиксов одновременно.",
+  "manage.steam_bottle.create_dialog.submit": "Создать префикс",
+  "manage.steam_bottle.create_dialog.cancel": "Отмена"
 }

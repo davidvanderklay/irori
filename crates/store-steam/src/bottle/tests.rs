@@ -1983,3 +1983,187 @@ exit 1
     assert_eq!(read_auto_login_user(&reg_disk).as_deref(), Some("bob_alt"));
     assert_eq!(std::fs::read_to_string(&state_file).unwrap(), "bob_alt");
 }
+
+#[test]
+fn lists_compatible_mac_bottle_runtimes_in_rank_order_and_infers_names() {
+    use super::ops::pick_mac_bottle_runtimes;
+
+    let found = vec![
+        DiscoveredWine {
+            installation: WineInstallation {
+                bin: "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine".into(),
+                name: "CrossOver".into(),
+                kind: WineKind::Crossover,
+                ..Default::default()
+            },
+            source: WineSource::System,
+        },
+        DiscoveredWine {
+            installation: WineInstallation {
+                bin: "/tools/gptk/bin/wine64".into(),
+                name: "GPTK-3".into(),
+                kind: WineKind::Toolkit,
+                ..Default::default()
+            },
+            source: WineSource::Irori,
+        },
+        DiscoveredWine {
+            installation: WineInstallation {
+                bin: "/tools/Wine-Crossover-23.7.1/bin/wine64".into(),
+                name: "Wine-Crossover-23.7.1".into(),
+                kind: WineKind::Wine,
+                ..Default::default()
+            },
+            source: WineSource::Irori,
+        },
+        DiscoveredWine {
+            installation: WineInstallation {
+                bin: "/opt/homebrew/bin/wine64".into(),
+                name: "System Wine 10.0".into(),
+                kind: WineKind::Wine,
+                ..Default::default()
+            },
+            source: WineSource::System,
+        },
+        DiscoveredWine {
+            installation: WineInstallation {
+                bin: "/tools/wine/Wine-Staging-macOS-11.21/bin/wine".into(),
+                name: "Wine-Staging-macOS-11.21".into(),
+                kind: WineKind::Wine,
+                ..Default::default()
+            },
+            source: WineSource::Irori,
+        },
+        DiscoveredWine {
+            installation: WineInstallation {
+                bin: "/tools/wine/WS12WineSikarugir11.0_1/bin/wine".into(),
+                name: "WS12WineSikarugir11.0_1".into(),
+                kind: WineKind::Wine,
+                ..Default::default()
+            },
+            source: WineSource::Irori,
+        },
+        // Duplicate bin path should be deduplicated.
+        DiscoveredWine {
+            installation: WineInstallation {
+                bin: "/tools/wine/WS12WineSikarugir11.0_1/bin/wine".into(),
+                name: "WS12WineSikarugir11.0_1 dup".into(),
+                kind: WineKind::Wine,
+                ..Default::default()
+            },
+            source: WineSource::System,
+        },
+    ];
+
+    let listed = pick_mac_bottle_runtimes(&found);
+    let names: Vec<&str> = listed.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "WS12WineSikarugir11.0_1",
+            "Wine-Staging-macOS-11.21",
+            "System Wine 10.0"
+        ]
+    );
+
+    assert_eq!(
+        runtime_display_name(Path::new("/tools/wine/WS12WineSikarugir11.0_1/bin/wine")).as_deref(),
+        Some("WS12WineSikarugir11.0_1")
+    );
+    assert_eq!(
+        runtime_display_name(Path::new(
+            "/tools/wine/WS12WineCX24.0.7_7/wswine.bundle/bin/wine"
+        ))
+        .as_deref(),
+        Some("WS12WineCX24.0.7_7")
+    );
+    assert_eq!(
+        runtime_display_name(Path::new(
+            "/Applications/Wine Staging.app/Contents/Resources/wine/bin/wine"
+        ))
+        .as_deref(),
+        Some("Wine Staging")
+    );
+    assert_eq!(
+        runtime_display_name(Path::new("/opt/homebrew/bin/wine64")),
+        None
+    );
+}
+
+#[test]
+fn resolves_and_detects_multiple_managed_steam_prefixes_with_persisted_runtimes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let prefixes = tmp.path().join("Prefixes");
+    std::fs::create_dir_all(&prefixes).unwrap();
+
+    let sikarugir = WineInstallation {
+        bin: "/tools/wine/WS12WineSikarugir11.0_1/bin/wine".into(),
+        name: "WS12WineSikarugir11.0_1".into(),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+    let staging = WineInstallation {
+        bin: "/tools/wine/Wine-Staging-macOS-11.21/bin/wine".into(),
+        name: "Wine-Staging-macOS-11.21".into(),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+
+    // First auto-named managed bottle uses `<prefixes>/Steam`.
+    let (name1, path1) = resolve_managed_prefix(&prefixes, None, &sikarugir);
+    assert_eq!(name1, "Steam");
+    assert_eq!(path1, prefixes.join("Steam"));
+    create_steam_bottle(&path1);
+    super::detect::write_managed_meta(&path1, Path::new(&sikarugir.bin)).unwrap();
+
+    // Second auto-named bottle derives `Steam-<runtime>` so both coexist.
+    let (name2, path2) = resolve_managed_prefix(&prefixes, None, &staging);
+    assert_eq!(name2, "Steam-Wine-Staging-macOS-11.21");
+    assert_eq!(path2, prefixes.join("Steam-Wine-Staging-macOS-11.21"));
+    create_steam_bottle(&path2);
+    super::detect::write_managed_meta(&path2, Path::new(&staging.bin)).unwrap();
+
+    // Calling again with the same runtime appends `-2`.
+    let (name3, path3) = resolve_managed_prefix(&prefixes, None, &staging);
+    assert_eq!(name3, "Steam-Wine-Staging-macOS-11.21-2");
+    assert_eq!(path3, prefixes.join("Steam-Wine-Staging-macOS-11.21-2"));
+
+    // Explicit custom name is sanitized and detected via `.irori-steam-bottle.json`.
+    let (custom_name, custom_path) =
+        resolve_managed_prefix(&prefixes, Some("My Test/Lab"), &sikarugir);
+    assert!(!custom_name.contains('/'));
+    create_steam_bottle(&custom_path);
+    super::detect::write_managed_meta(&custom_path, Path::new(&sikarugir.bin)).unwrap();
+
+    // Unrelated game prefix without Steam or marker is ignored.
+    std::fs::create_dir_all(prefixes.join("EldenRing/drive_c")).unwrap();
+
+    let roots = BottleScanRoots {
+        crossover_bottles_dir: tmp.path().join("CrossOver"),
+        whisky_bottles_dirs: Vec::new(),
+        managed_prefix: prefixes.join("Steam"),
+        crossover_wine: None,
+        whisky_wine: None,
+        managed_wine: Some(PathBuf::from("/fallback/bin/wine")),
+    };
+    let detected = detect_bottles_in(&roots);
+    assert_eq!(detected.len(), 3);
+    assert!(
+        detected
+            .iter()
+            .all(|b| b.kind == MacSteamBottleKind::Managed)
+    );
+    let by_name: std::collections::HashMap<&str, Option<&Path>> = detected
+        .iter()
+        .map(|b| (b.name.as_str(), b.wine_bin.as_deref()))
+        .collect();
+    assert_eq!(by_name["Steam"], Some(Path::new(&sikarugir.bin)));
+    assert_eq!(
+        by_name["Steam-Wine-Staging-macOS-11.21"],
+        Some(Path::new(&staging.bin))
+    );
+    assert_eq!(
+        by_name[custom_name.as_str()],
+        Some(Path::new(&sikarugir.bin))
+    );
+}

@@ -1412,5 +1412,14 @@
   "manage.steam_bottle.open_failed": "Windows-Steam konnte in der Flasche nicht geöffnet werden",
   "manage.steam_bottle.kill": "Bottle beenden",
   "manage.steam_bottle.killed_notice": "Alle Prozesse in der Windows-Steam-Bottle wurden beendet",
-  "manage.steam_bottle.kill_failed": "Die Windows-Steam-Bottle konnte nicht beendet werden"
+  "manage.steam_bottle.kill_failed": "Die Windows-Steam-Bottle konnte nicht beendet werden",
+  "manage.steam_bottle.create_dialog.title": "Verwaltetes Steam-Präfix erstellen",
+  "manage.steam_bottle.create_dialog.runtime_label": "Wine-Laufzeit",
+  "manage.steam_bottle.create_dialog.runtime_auto": "Automatisch (beste verfügbare)",
+  "manage.steam_bottle.create_dialog.runtime_help": "Wählen Sie aus, welcher kompatible macOS-Wine- oder Sikarugir-Build dieses Steam-Präfix erstellt und ausführt.",
+  "manage.steam_bottle.create_dialog.name_label": "Präfix-Ordnername (optional)",
+  "manage.steam_bottle.create_dialog.name_placeholder": "Steam (automatisch)",
+  "manage.steam_bottle.create_dialog.name_help": "Leer lassen für Steam oder einen Namen eingeben, um mehrere Präfixe nebeneinander zu nutzen.",
+  "manage.steam_bottle.create_dialog.submit": "Präfix erstellen",
+  "manage.steam_bottle.create_dialog.cancel": "Abbrechen"
 }

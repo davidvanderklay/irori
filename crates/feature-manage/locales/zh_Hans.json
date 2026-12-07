@@ -1412,5 +1412,14 @@
   "manage.steam_bottle.open_failed": "无法在容器中打开 Windows Steam",
   "manage.steam_bottle.kill": "终止容器",
   "manage.steam_bottle.killed_notice": "已停止 Windows Steam 容器中的所有进程",
-  "manage.steam_bottle.kill_failed": "无法停止 Windows Steam 容器"
+  "manage.steam_bottle.kill_failed": "无法停止 Windows Steam 容器",
+  "manage.steam_bottle.create_dialog.title": "创建托管的 Steam 前缀",
+  "manage.steam_bottle.create_dialog.runtime_label": "Wine 运行时",
+  "manage.steam_bottle.create_dialog.runtime_auto": "自动（最佳可用）",
+  "manage.steam_bottle.create_dialog.runtime_help": "选择用于创建和运行此 Steam 前缀的兼容 macOS Wine 或 Sikarugir 构建版本。",
+  "manage.steam_bottle.create_dialog.name_label": "前缀文件夹名称（可选）",
+  "manage.steam_bottle.create_dialog.name_placeholder": "Steam（自动）",
+  "manage.steam_bottle.create_dialog.name_help": "留空将使用 Steam，或输入名称以便同时保留多个前缀。",
+  "manage.steam_bottle.create_dialog.submit": "创建前缀",
+  "manage.steam_bottle.create_dialog.cancel": "取消"
 }

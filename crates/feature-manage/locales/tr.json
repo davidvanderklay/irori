@@ -1412,5 +1412,14 @@
   "manage.steam_bottle.open_failed": "Windows Steam şişede açılamadı",
   "manage.steam_bottle.kill": "Bottle’ı sonlandır",
   "manage.steam_bottle.killed_notice": "Windows Steam bottle içindeki tüm işlemler durduruldu",
-  "manage.steam_bottle.kill_failed": "Windows Steam bottle durdurulamadı"
+  "manage.steam_bottle.kill_failed": "Windows Steam bottle durdurulamadı",
+  "manage.steam_bottle.create_dialog.title": "Yönetilen Steam öneki oluştur",
+  "manage.steam_bottle.create_dialog.runtime_label": "Wine çalışma zamanı",
+  "manage.steam_bottle.create_dialog.runtime_auto": "Otomatik (mevcut en iyi)",
+  "manage.steam_bottle.create_dialog.runtime_help": "Bu Steam önekini hangi uyumlu macOS Wine veya Sikarugir derlemesinin oluşturup çalıştıracağını seçin.",
+  "manage.steam_bottle.create_dialog.name_label": "Önek klasör adı (isteğe bağlı)",
+  "manage.steam_bottle.create_dialog.name_placeholder": "Steam (otomatik)",
+  "manage.steam_bottle.create_dialog.name_help": "Steam kullanmak için boş bırakın veya birden fazla öneki yan yana tutmak için bir ad girin.",
+  "manage.steam_bottle.create_dialog.submit": "Önek oluştur",
+  "manage.steam_bottle.create_dialog.cancel": "İptal"
 }

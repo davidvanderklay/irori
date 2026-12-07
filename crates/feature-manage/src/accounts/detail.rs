@@ -733,6 +733,7 @@ mod extras;
 mod importer;
 mod steam;
 mod steam_bottle;
+mod steam_bottle_create;
 
 fn kpi_pill(label: SharedString, value: String, cx: &gpui_kit::App) -> gpui_kit::Div {
     let theme = cx.theme();

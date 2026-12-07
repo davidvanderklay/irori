@@ -4,9 +4,33 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use irori_core::{AppSettings, MacSteamBottleConfig, MacSteamBottleKind, WineKind};
+use irori_core::{AppSettings, MacSteamBottleConfig, MacSteamBottleKind, WineKind, json_store};
+use serde::{Deserialize, Serialize};
 
 use super::{steam_dir_in_bottle, steam_exe_in_bottle};
+
+/// Per-prefix metadata recording the chosen Wine binary for an Irori-managed
+/// Steam bottle so multiple side-by-side managed prefixes remember their runtime.
+pub(crate) const MANAGED_META_FILE: &str = ".irori-steam-bottle.json";
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ManagedBottleMeta {
+    #[serde(default)]
+    pub wine_bin: Option<PathBuf>,
+}
+
+pub(crate) fn read_managed_meta(prefix: &Path) -> Option<ManagedBottleMeta> {
+    let bytes = std::fs::read(prefix.join(MANAGED_META_FILE)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+pub(crate) fn write_managed_meta(prefix: &Path, wine_bin: &Path) -> anyhow::Result<()> {
+    let meta = ManagedBottleMeta {
+        wine_bin: Some(wine_bin.to_path_buf()),
+    };
+    json_store::write(&prefix.join(MANAGED_META_FILE), &meta)
+}
 
 /// A detected Windows Steam bottle on this computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,14 +109,40 @@ pub fn detect_bottles_in(roots: &BottleScanRoots) -> Vec<DetectedBottle> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
 
+    let managed_wine_for = |prefix: &Path| {
+        read_managed_meta(prefix)
+            .and_then(|m| m.wine_bin)
+            .filter(|p| !p.as_os_str().is_empty())
+            .or_else(|| roots.managed_wine.clone())
+    };
+
     if let Some(bottle) = probe_bottle(
         MacSteamBottleKind::Managed,
         "Steam".to_string(),
         &roots.managed_prefix,
-        roots.managed_wine.clone(),
+        managed_wine_for(&roots.managed_prefix),
         &mut seen,
     ) {
         out.push(bottle);
+    }
+
+    if let Some(prefixes_root) = roots.managed_prefix.parent() {
+        for (dir_name, dir_path) in sorted_subdirs(prefixes_root) {
+            let is_managed_steam = dir_path.join(MANAGED_META_FILE).is_file()
+                || dir_name.to_ascii_lowercase().starts_with("steam");
+            if !is_managed_steam {
+                continue;
+            }
+            if let Some(bottle) = probe_bottle(
+                MacSteamBottleKind::Managed,
+                dir_name,
+                &dir_path,
+                managed_wine_for(&dir_path),
+                &mut seen,
+            ) {
+                out.push(bottle);
+            }
+        }
     }
 
     for (dir_name, dir_path) in sorted_subdirs(&roots.crossover_bottles_dir) {

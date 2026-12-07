@@ -6,7 +6,9 @@ use std::sync::atomic::Ordering;
 
 use anyhow::{Context as _, Result};
 use irori_core::process::CommandSpec;
-use irori_core::{ClientAction, InstallPlatform, MacSteamBottleConfig, OpContext, Store as _};
+use irori_core::{
+    ClientAction, InstallPlatform, MacSteamBottleConfig, OpContext, Store as _, WineInstallation,
+};
 
 use super::DetectedBottle;
 use crate::{SteamStore, client};
@@ -65,11 +67,31 @@ impl SteamStore {
         super::kill_bottle(&cfg, &app).await
     }
 
+    /// List compatible macOS Wine/Sikarugir runtimes for creating managed Steam
+    /// prefixes, ordered from best to fallback, off the UI/async worker thread.
+    pub async fn list_mac_bottle_runtimes(&self) -> Vec<WineInstallation> {
+        let app = (self.settings)();
+        tokio::task::spawn_blocking(move || super::list_mac_bottle_runtimes(&app))
+            .await
+            .unwrap_or_default()
+    }
+
     /// Explicitly download `SteamSetup.exe` and install Windows Steam into a
     /// managed `<prefixes>/Steam` prefix using the best available macOS runtime.
     pub async fn create_managed_mac_bottle(&self, ctx: &OpContext) -> Result<MacSteamBottleConfig> {
+        self.create_managed_mac_bottle_with(None, None, ctx).await
+    }
+
+    /// Explicitly download `SteamSetup.exe` and install Windows Steam into an
+    /// Irori-managed prefix using an optional chosen Wine runtime and prefix name.
+    pub async fn create_managed_mac_bottle_with(
+        &self,
+        custom_wine: Option<WineInstallation>,
+        prefix_name: Option<String>,
+        ctx: &OpContext,
+    ) -> Result<MacSteamBottleConfig> {
         let app = (self.settings)();
-        super::create_managed_bottle(&app, None, ctx).await
+        super::create_managed_bottle_named(&app, custom_wine, prefix_name.as_deref(), ctx).await
     }
 
     async fn prepare_bottle_for_action(

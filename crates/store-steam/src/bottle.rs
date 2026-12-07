@@ -21,9 +21,10 @@ use irori_core::{MacSteamBottleConfig, MacSteamBottleKind};
 pub use detect::{BottleScanRoots, DetectedBottle, detect_bottles, detect_bottles_in};
 pub use ops::{
     BOTTLE_IDLE_TIMEOUT, bottle_command, client_link_command, create_managed_bottle,
-    is_bottle_steam_process, is_bottle_steam_running, kill_bottle, launch_game_command,
-    open_steam_command, select_best_mac_runtime, select_runtime_for_bottle, shutdown_bottle_steam,
-    shutdown_command, steam_exe_windows_path, wait_bottle_idle,
+    create_managed_bottle_named, is_bottle_steam_process, is_bottle_steam_running, kill_bottle,
+    launch_game_command, list_mac_bottle_runtimes, open_steam_command, resolve_managed_prefix,
+    runtime_display_name, select_best_mac_runtime, select_runtime_for_bottle,
+    shutdown_bottle_steam, shutdown_command, steam_exe_windows_path, wait_bottle_idle,
 };
 pub use paths::{bottle_libraries, posix_to_windows, resolve_case_insensitive, windows_to_posix};
 pub use registry::{

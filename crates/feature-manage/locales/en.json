@@ -1612,5 +1612,14 @@
   "manage.steam_bottle.open_failed": "Couldn’t open Windows Steam in the bottle",
   "manage.steam_bottle.kill": "Kill bottle",
   "manage.steam_bottle.killed_notice": "Stopped all processes in the Windows Steam bottle",
-  "manage.steam_bottle.kill_failed": "Couldn’t stop the Windows Steam bottle"
+  "manage.steam_bottle.kill_failed": "Couldn’t stop the Windows Steam bottle",
+  "manage.steam_bottle.create_dialog.title": "Create managed Steam prefix",
+  "manage.steam_bottle.create_dialog.runtime_label": "Wine runtime",
+  "manage.steam_bottle.create_dialog.runtime_auto": "Automatic (best available)",
+  "manage.steam_bottle.create_dialog.runtime_help": "Choose which compatible macOS Wine or Sikarugir build creates and runs this Steam prefix.",
+  "manage.steam_bottle.create_dialog.name_label": "Prefix folder name (optional)",
+  "manage.steam_bottle.create_dialog.name_placeholder": "Steam (auto)",
+  "manage.steam_bottle.create_dialog.name_help": "Leave blank to use Steam, or enter a name to keep multiple prefixes side by side.",
+  "manage.steam_bottle.create_dialog.submit": "Create prefix",
+  "manage.steam_bottle.create_dialog.cancel": "Cancel"
 }

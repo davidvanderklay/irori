@@ -1412,5 +1412,14 @@
   "manage.steam_bottle.open_failed": "Impossibile aprire Windows Steam nella bottiglia",
   "manage.steam_bottle.kill": "Termina bottle",
   "manage.steam_bottle.killed_notice": "Tutti i processi nella bottle di Steam per Windows sono stati interrotti",
-  "manage.steam_bottle.kill_failed": "Impossibile interrompere la bottle di Steam per Windows"
+  "manage.steam_bottle.kill_failed": "Impossibile interrompere la bottle di Steam per Windows",
+  "manage.steam_bottle.create_dialog.title": "Crea prefisso Steam gestito",
+  "manage.steam_bottle.create_dialog.runtime_label": "Runtime Wine",
+  "manage.steam_bottle.create_dialog.runtime_auto": "Automatico (migliore disponibile)",
+  "manage.steam_bottle.create_dialog.runtime_help": "Scegli quale build compatibile di Wine o Sikarugir per macOS crea ed esegue questo prefisso Steam.",
+  "manage.steam_bottle.create_dialog.name_label": "Nome cartella prefisso (facoltativo)",
+  "manage.steam_bottle.create_dialog.name_placeholder": "Steam (auto)",
+  "manage.steam_bottle.create_dialog.name_help": "Lascia vuoto per usare Steam, oppure inserisci un nome per mantenere più prefissi affiancati.",
+  "manage.steam_bottle.create_dialog.submit": "Crea prefisso",
+  "manage.steam_bottle.create_dialog.cancel": "Annulla"
 }

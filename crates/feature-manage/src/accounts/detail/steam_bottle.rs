@@ -16,7 +16,9 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
 };
-use irori_core::{AppSettings, MacSteamBottleConfig, OpContext, Runner};
+use irori_core::{
+    AppSettings, MacSteamBottleConfig, MacSteamBottleKind, OpContext, Runner, WineInstallation,
+};
 use irori_steam::DetectedBottle;
 use irori_ui::i18n::{t, t_args};
 
@@ -30,6 +32,7 @@ use super::super::model::shorten_home_path;
 pub(crate) struct BottleRowModel {
     pub name: String,
     pub kind_label: &'static str,
+    pub runtime_label: Option<String>,
     pub path_text: String,
     pub games_count: Option<usize>,
     pub selected: bool,
@@ -57,6 +60,13 @@ fn same_prefix(a: &Path, b: &Path) -> bool {
     norm(a) == norm(b)
 }
 
+fn runtime_badge_for(kind: MacSteamBottleKind, wine_bin: Option<&Path>) -> Option<String> {
+    if kind == MacSteamBottleKind::CrossOver {
+        return None;
+    }
+    wine_bin.and_then(irori_steam::bottle::runtime_display_name)
+}
+
 /// Build the displayed bottle rows from auto-detected bottles plus any active
 /// custom bottle configuration not already listed.
 pub(crate) fn build_bottle_rows(
@@ -72,6 +82,7 @@ pub(crate) fn build_bottle_rows(
             BottleRowModel {
                 name: bottle.name.clone(),
                 kind_label: bottle.kind.label(),
+                runtime_label: runtime_badge_for(bottle.kind, bottle.wine_bin.as_deref()),
                 path_text: shorten_home_path(&bottle.prefix_path),
                 games_count: Some(bottle.installed_games),
                 selected,
@@ -88,6 +99,7 @@ pub(crate) fn build_bottle_rows(
             BottleRowModel {
                 name: cfg.display_label(),
                 kind_label: cfg.kind.label(),
+                runtime_label: runtime_badge_for(cfg.kind, cfg.wine_bin.as_deref()),
                 path_text: shorten_home_path(&cfg.expanded_prefix_path()),
                 games_count: None,
                 selected: true,
@@ -163,9 +175,26 @@ impl AccountsView {
         notify_success(t("manage.steam_bottle.cleared_notice"), window, cx);
     }
 
-    /// Explicit 1-click action: download `SteamSetup.exe` and install Windows
-    /// Steam into a managed `<prefixes>/Steam` prefix.
-    fn create_managed_steam_bottle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Open the dialog to create a managed Steam prefix with a chosen Wine
+    /// runtime and optional folder name.
+    fn open_create_managed_steam_bottle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.steam_bottle_creating {
+            return;
+        }
+        let owner = cx.entity().downgrade();
+        let online = self.online;
+        super::steam_bottle_create::open_create_steam_bottle_dialog(owner, online, window, cx);
+    }
+
+    /// Explicit action: download `SteamSetup.exe` and install Windows Steam
+    /// into an Irori-managed prefix using the chosen runtime and optional name.
+    pub(super) fn start_create_managed_steam_bottle(
+        &mut self,
+        custom_wine: Option<WineInstallation>,
+        prefix_name: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.steam_bottle_creating {
             return;
         }
@@ -178,7 +207,7 @@ impl AccountsView {
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move {
             let config = steam
-                .create_managed_mac_bottle(&OpContext::detached())
+                .create_managed_mac_bottle_with(custom_wine, prefix_name, &OpContext::detached())
                 .await?;
             b.settings
                 .update_app(|s| s.mac_steam_bottle = Some(config.clone()));
@@ -319,9 +348,9 @@ impl AccountsView {
                 .label(t("manage.steam_bottle.create_managed"))
                 .loading(creating)
                 .disabled(!self.online || creating)
-                .on_click(
-                    cx.listener(|this, _, window, cx| this.create_managed_steam_bottle(window, cx)),
-                );
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_create_managed_steam_bottle(window, cx)
+                }));
             if has_active {
                 btn.outline()
             } else {
@@ -444,6 +473,18 @@ impl AccountsView {
                                                 .text_color(muted)
                                                 .child(row.kind_label),
                                         )
+                                        .when_some(row.runtime_label, |r, rt| {
+                                            r.child(
+                                                div()
+                                                    .px_2()
+                                                    .py_0p5()
+                                                    .rounded_full()
+                                                    .bg(muted_bg)
+                                                    .text_xs()
+                                                    .text_color(muted)
+                                                    .child(rt),
+                                            )
+                                        })
                                         .when_some(row.games_count, |r, count| {
                                             r.child(
                                                 div()
@@ -556,7 +597,19 @@ mod tests {
         let with_cx = build_bottle_rows(&detected, Some(&active_cx));
         assert_eq!(with_cx.len(), 2);
         assert!(with_cx[0].selected);
+        assert_eq!(with_cx[0].runtime_label, None);
         assert!(!with_cx[1].selected);
+
+        // Managed bottles surface their inferred Wine runtime name.
+        let mut managed = sample_detected("Steam-Sikarugir", MacSteamBottleKind::Managed, 1);
+        managed.wine_bin = Some(PathBuf::from(
+            "/tools/wine/WS12WineSikarugir11.0_1/bin/wine",
+        ));
+        let managed_rows = build_bottle_rows(&[managed], None);
+        assert_eq!(
+            managed_rows[0].runtime_label.as_deref(),
+            Some("WS12WineSikarugir11.0_1")
+        );
 
         // An active custom bottle not in the detected list appears first as selected.
         let custom = MacSteamBottleConfig {
