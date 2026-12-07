@@ -15,10 +15,11 @@ use irori_runtime::discovery;
 use irori_runtime::env::HostEnv;
 use irori_runtime::prefix::{self, WineCommand, WineContext};
 
+#[cfg(all(test, unix))]
+pub(crate) use super::runtime::probe_wine_version;
 #[cfg(test)]
 pub(crate) use super::runtime::{
     check_bottle_runtime_compatibility, parse_wine_version, pick_best_mac_runtime,
-    probe_wine_version,
 };
 pub use super::runtime::{select_best_mac_runtime, select_runtime_for_bottle};
 pub(crate) use super::runtime::{select_runtime_for_bottle_async, validate_bottle_runtime};
