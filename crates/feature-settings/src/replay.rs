@@ -15,8 +15,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window, div,
+    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Subscription, Window, div,
 };
 use irori_core::GameId;
 use irori_services::{Recorder, RecorderInfo, ShortcutState};
@@ -347,6 +347,7 @@ impl ReplayPanel {
                 .child(div().flex_1().min_w_0().child(text))
         };
         v_flex()
+            .debug_selector(|| "replay-shortcut-setup".into())
             .gap_2()
             .pt_3()
             .border_t_1()
@@ -366,6 +367,7 @@ impl ReplayPanel {
                 muted(t("settings.replay.way_menus"), cx).into_any_element(),
             ))
             .child(line(IconName::Keyboard, keyboard))
+            .child(muted(t("settings.replay.shortcut_screenshot_note"), cx))
             .into_any_element()
     }
 }
@@ -389,16 +391,21 @@ impl Render for ReplayPanel {
                 ],
             )
         });
+        if matches!(self.shortcut, ShortcutState::Off) && !self.asking {
+            let current = b.clip_shortcut();
+            if !matches!(current, ShortcutState::Off) {
+                self.shortcut = current;
+            }
+        }
         let recorder_ready = matches!(self.recorder, Some(Some(_)));
-        let show_details =
-            settings.enabled || recorder_ready || !matches!(self.shortcut, ShortcutState::Off);
+        let show_replay_details = settings.enabled || recorder_ready;
         v_flex()
             .w_full()
             .gap_3()
             .child(self.render_recorder(cx))
-            .when(show_details, |d| {
-                d.child(self.render_ways(cx))
-                    .children(recording.map(|text| muted(text, cx)))
+            .child(self.render_ways(cx))
+            .when(show_replay_details, |d| {
+                d.children(recording.map(|text| muted(text, cx)))
                     .child(muted(
                         t_args(
                             "settings.replay.memory",

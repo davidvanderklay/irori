@@ -196,6 +196,7 @@ async fn logs_in_installs_updates_and_uninstalls() {
         b"MZ game v1"
     );
     assert!(!f.games.join(".itch-download").join("7").exists());
+    assert!(!f.games.join(".itch-download").exists());
     let installed = s.game("7").unwrap();
     assert!(installed.is_installed);
     let install = installed.install.as_ref().unwrap();
@@ -544,4 +545,84 @@ async fn syncs_playtime_uploads_offline_queue_and_reads_summaries() {
     store.after_exit("7", 120).await.unwrap();
     assert!(store.is_logged_in());
     assert!(store.sessions_unsupported.load(Ordering::Acquire));
+}
+
+#[tokio::test]
+async fn insufficient_free_space_leaves_no_staging_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let games = dir.path().join("Games");
+    std::fs::create_dir_all(&games).unwrap();
+    let server = TestServer::start(move |req| {
+        let p = req.path.split('?').next().unwrap_or("");
+        match p {
+            "/profile" => Resp::json(json!({"user": {"id": 1, "username": "player"}})),
+            "/profile/owned-keys" => Resp::json(json!({
+                "owned_keys": [{
+                    "id": 42,
+                    "game_id": 7,
+                    "game": {
+                        "id": 7,
+                        "title": "Huge Game",
+                        "classification": "game",
+                        "type": "default",
+                        "platforms": {"windows": "all"}
+                    }
+                }]
+            })),
+            "/games/7/uploads" => Resp::json(json!({
+                "uploads": [{
+                    "id": 100,
+                    "filename": "huge.zip",
+                    "platforms": {"windows": "all"},
+                    "size": u64::MAX / 4,
+                    "storage": "hosted",
+                    "type": "default"
+                }]
+            })),
+            _ => Resp::status(404),
+        }
+    });
+    let games_cfg = games.clone();
+    let settings: SettingsFn = Arc::new(move || {
+        Arc::new(AppSettings {
+            itch_io: true,
+            default_install_path: games_cfg.to_string_lossy().into_owned(),
+            ..Default::default()
+        })
+    });
+    let layout = Layout {
+        config: dir.path().join("config"),
+        cache: dir.path().join("cache"),
+    };
+    let store = ItchStore::with_layout(EventBus::new(), settings, layout, &server.base());
+    store.init().await.unwrap();
+    store.login(KEY).await.unwrap();
+    store.refresh(false).await.unwrap();
+
+    let outcome = store
+        .install(
+            "7",
+            &InstallRequest {
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    match outcome {
+        Outcome::Error(msg) => assert!(
+            msg.contains("Not enough free disk space"),
+            "unexpected error: {msg}"
+        ),
+        other => panic!("expected insufficient-space error, got {other:?}"),
+    }
+    assert!(
+        !games.join(".itch-download").exists(),
+        "refused install must not leave .itch-download behind"
+    );
+    assert!(
+        !games.join("Huge Game").exists(),
+        "refused install must not create empty game folder"
+    );
 }

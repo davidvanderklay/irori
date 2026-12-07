@@ -382,9 +382,6 @@ impl ZoomStore {
         let staging = base
             .join(".zoom-download")
             .join(irori_core::paths::sanitize(app));
-        self.begin_pending(app, &staging, install_path, platform)
-            .await?;
-
         let total: u64 = list.iter().map(mapping::file_size).sum();
         let mut have = 0u64;
         for f in &list {
@@ -402,6 +399,8 @@ impl ZoomStore {
                 util::format_bytes(free)
             );
         }
+        self.begin_pending(app, &staging, install_path, platform)
+            .await?;
 
         // Download.
         (ctx.step)("Downloading");

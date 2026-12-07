@@ -489,7 +489,7 @@ async fn install(backend: &Backend, args: &[String]) -> Result<i32> {
         {
             print!(
                 "\r{} {:>5.1}%  {} / {}  {}/s  eta {}      ",
-                s.kind.label(),
+                progress_label(s.kind, &p),
                 p.percent.unwrap_or(0.0),
                 format_bytes(p.bytes_done.unwrap_or(0)),
                 format_bytes(p.bytes_total.unwrap_or(info.download_size)),
@@ -543,6 +543,16 @@ async fn uninstall(backend: &Backend, args: &[String]) -> Result<i32> {
     }
     println!("Done.");
     Ok(0)
+}
+
+/// Label shown beside CLI download progress; never stays on "Queued" once
+/// bytes are actively arriving.
+fn progress_label(kind: irori_core::StatusKind, p: &irori_core::InstallProgress) -> &'static str {
+    if kind == irori_core::StatusKind::Queued && p.bytes_done.unwrap_or(0) > 0 {
+        "Downloading"
+    } else {
+        kind.label()
+    }
 }
 
 /// The game language matching the interface language (`de` → `de-DE`),
@@ -636,5 +646,26 @@ mod tests {
         assert_eq!(preferred_language(&langs, "de").as_deref(), Some("de-DE"));
         assert_eq!(preferred_language(&langs, "fr").as_deref(), Some("en-US"));
         assert_eq!(preferred_language(&[], "fr"), None);
+    }
+
+    #[test]
+    fn progress_label_shows_downloading_when_bytes_arrive() {
+        let zero = irori_core::InstallProgress::default();
+        let active = irori_core::InstallProgress {
+            bytes_done: Some(4096),
+            ..Default::default()
+        };
+        assert_eq!(
+            progress_label(irori_core::StatusKind::Queued, &zero),
+            "Queued"
+        );
+        assert_eq!(
+            progress_label(irori_core::StatusKind::Queued, &active),
+            "Downloading"
+        );
+        assert_eq!(
+            progress_label(irori_core::StatusKind::Installing, &active),
+            "Installing"
+        );
     }
 }
