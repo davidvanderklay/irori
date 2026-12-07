@@ -115,6 +115,7 @@ impl Backend {
         self.spawn(async move {
             let mut rx = b.subscribe();
             let mut steam_local = b.settings.app().steam_local;
+            let mut default_steam_path = b.settings.app().default_steam_path.clone();
             // Opt-in stores show their account and games only while on.
             let switches = |a: &irori_core::AppSettings| [a.zoom_platform, a.itch_io, a.xbox];
             let mut on = switches(&b.settings.app());
@@ -202,17 +203,29 @@ impl Backend {
                                 b.bus.emit(Event::AccountChanged(runner));
                             }
                         }
-                        if app.steam_local != steam_local {
+                        let steam_local_changed = app.steam_local != steam_local;
+                        let steam_path_changed = app.default_steam_path != default_steam_path;
+                        if steam_local_changed {
                             steam_local = app.steam_local;
-                            if let Some(steam) = b.store(Runner::Steam) {
-                                let b = b.clone();
-                                b.clone().spawn(async move {
-                                    if let Err(e) = steam.set_active(steam_local).await {
-                                        tracing::warn!("updating Steam local state: {e:#}");
-                                    }
-                                    b.rebuild_library();
-                                });
-                            }
+                        }
+                        if steam_path_changed {
+                            default_steam_path = app.default_steam_path.clone();
+                        }
+                        if (steam_local_changed || steam_path_changed)
+                            && let Some(steam) = b.store(Runner::Steam)
+                        {
+                            let b = b.clone();
+                            b.clone().spawn(async move {
+                                let res = if steam_local_changed {
+                                    steam.set_active(steam_local).await
+                                } else {
+                                    steam.rescan_local().await.map(|_| ())
+                                };
+                                if let Err(e) = res {
+                                    tracing::warn!("updating Steam local state: {e:#}");
+                                }
+                                b.rebuild_library();
+                            });
                         }
                         if now != on
                             || app.ui.group_copies != copies

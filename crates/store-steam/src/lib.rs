@@ -30,6 +30,7 @@ mod compat;
 mod entries;
 mod friends;
 mod hidden;
+mod library_watch;
 mod scan;
 pub mod signin;
 mod stats_file;
@@ -38,7 +39,7 @@ mod watch;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -198,6 +199,8 @@ pub struct SteamStore {
     achievement_cache: irori_core::achievement_cache::AchievementCache,
     /// Watches Steam's library folders (the ones in the key).
     watcher: Mutex<Option<(Vec<PathBuf>, notify::RecommendedWatcher)>>,
+    /// Debounce quiet window for filesystem watch events, in milliseconds.
+    watch_settle_ms: AtomicU64,
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     /// The account's friends as last read; one read at a time.
     friends: tokio::sync::Mutex<Friends>,
@@ -284,6 +287,7 @@ impl SteamStore {
             refreshing: tokio::sync::Mutex::new(()),
             me: me.clone(),
             watcher: Mutex::new(None),
+            watch_settle_ms: AtomicU64::new(SETTLE.as_millis() as u64),
             runtime: Mutex::new(None),
             friends: tokio::sync::Mutex::new(Friends::default()),
             client_files,
@@ -305,6 +309,27 @@ impl SteamStore {
     /// enabled (`iroriSteamLocal`).
     pub(crate) fn local_enabled(&self) -> bool {
         (self.settings)().steam_local
+    }
+
+    /// Whether Irori should scan and watch local Steam library manifests: true
+    /// when local Steam detection is enabled or any Steam account is signed in.
+    pub(crate) fn scans_local(&self) -> bool {
+        self.local_enabled() || self.has_account()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_watch_settle(&self, settle: Duration) {
+        self.watch_settle_ms
+            .store(settle.as_millis().max(1) as u64, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn watched_folders(&self) -> Vec<PathBuf> {
+        self.watcher
+            .lock()
+            .as_ref()
+            .map(|(folders, _)| folders.clone())
+            .unwrap_or_default()
     }
 
     /// Steam's folder: the "Steam path" setting, Flatpak Steam, or the
@@ -535,11 +560,10 @@ impl SteamStore {
     /// Re-read Steam's files and publish the installed games together with
     /// the accounts'. Reports whether the library changed.
     async fn scan(&self) -> Result<bool> {
-        if !self.local_enabled() && !self.has_account() {
+        if !self.scans_local() {
             return Ok(self.publish(false, &[], &HashMap::new(), None));
         }
         let dir = self.steam_dir();
-        let local_enabled = self.local_enabled();
         let installs = self.steam_installs();
         let account_games = self.merged_account_games();
         let client = self.client_games();
@@ -555,10 +579,7 @@ impl SteamStore {
                     .into_iter()
                     .map(|u| (u.steamid.clone(), u))
                     .collect();
-            if !local_enabled {
-                return (false, Vec::new(), HashMap::new(), None, local_users);
-            }
-            let found = dir.join("steamapps").is_dir();
+            let found = installs.iter().any(|d| d.join("steamapps").is_dir());
             let hidden = if steamids.is_empty() {
                 hidden::user_dir(&dir, None).and_then(|u| hidden::hidden_apps(&u))
             } else {
@@ -881,19 +902,17 @@ impl SteamStore {
         }
     }
 
-    /// Watch the `steamapps` folders of every Steam library and read the
-    /// library again once they settle, so installs and removals made in Steam
-    /// show without a refresh. Re-armed when the libraries change.
+    /// Watch the `steamapps` and `config` folders of every Steam library and
+    /// read the library again once they settle, so installs and removals made
+    /// in Steam show without a manual refresh. Re-armed when the libraries change.
     fn watch_libraries(&self) {
+        use library_watch::WatchChange;
         use notify::{RecursiveMode, Watcher as _};
-        if !self.local_enabled() {
+        if !self.scans_local() {
             *self.watcher.lock() = None;
             return;
         }
-        let folders: Vec<PathBuf> = scan::libraries(&self.steam_installs())
-            .into_iter()
-            .map(|l| l.join("steamapps"))
-            .collect();
+        let folders = library_watch::watch_folders(&self.steam_installs());
         let mut slot = self.watcher.lock();
         if slot.as_ref().is_some_and(|(f, _)| *f == folders) {
             return;
@@ -902,21 +921,22 @@ impl SteamStore {
         if folders.is_empty() {
             return;
         }
-        let Some(runtime) = self.runtime.lock().clone() else {
+        let runtime = {
+            let mut rt = self.runtime.lock();
+            if rt.is_none() {
+                *rt = tokio::runtime::Handle::try_current().ok();
+            }
+            rt.clone()
+        };
+        let Some(runtime) = runtime else {
             return;
         };
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<WatchChange>();
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            // Only manifests and the library list matter; game files
-            // changing under `common/` are not watched.
-            let relevant = event.is_ok_and(|e| {
-                !e.kind.is_access()
-                    && e.paths
-                        .iter()
-                        .any(|p| p.extension().is_some_and(|x| x == "acf" || x == "vdf"))
-            });
-            if relevant {
-                let _ = tx.send(());
+            if let Ok(event) = event
+                && let Some(change) = library_watch::classify_watch_event(&event)
+            {
+                let _ = tx.send(change);
             }
         });
         let mut watcher = match watcher {
@@ -926,33 +946,55 @@ impl SteamStore {
                 return;
             }
         };
-        for folder in &folders {
-            if let Err(e) = watcher.watch(folder, RecursiveMode::NonRecursive) {
-                tracing::warn!("watching {}: {e}", folder.display());
+        let mut actually_watched = Vec::with_capacity(folders.len());
+        for folder in folders {
+            match watcher.watch(&folder, RecursiveMode::NonRecursive) {
+                Ok(()) => actually_watched.push(folder),
+                Err(e) => tracing::warn!("watching {}: {e}", folder.display()),
             }
+        }
+        if actually_watched.is_empty() {
+            return;
         }
         let me = self.me.clone();
         runtime.spawn(async move {
-            while rx.recv().await.is_some() {
+            while let Some(mut change) = rx.recv().await {
                 loop {
-                    match tokio::time::timeout(SETTLE, rx.recv()).await {
-                        Ok(Some(())) => continue,
+                    let settle = me.upgrade().map_or(SETTLE, |s| {
+                        Duration::from_millis(s.watch_settle_ms.load(Ordering::Relaxed))
+                    });
+                    match tokio::time::timeout(settle, rx.recv()).await {
+                        Ok(Some(next)) => {
+                            if next == WatchChange::LibraryList {
+                                change = WatchChange::LibraryList;
+                            }
+                        }
                         Ok(None) => return,
                         Err(_) => break,
                     }
                 }
                 let Some(store) = me.upgrade() else { return };
-                if !store.local_enabled() {
+                if !store.scans_local() {
                     return;
                 }
+                if change == WatchChange::LibraryList {
+                    store.watch_libraries();
+                }
+                let found = store.library.read().found;
                 match store.scan().await {
-                    Ok(true) => store.bus.emit(Event::LibraryChanged(Runner::Steam)),
-                    Ok(false) => {}
+                    Ok(changed) => {
+                        if store.library.read().found != found {
+                            store.bus.emit(Event::AccountChanged(Runner::Steam));
+                        }
+                        if changed {
+                            store.bus.emit(Event::LibraryChanged(Runner::Steam));
+                        }
+                    }
                     Err(e) => tracing::warn!("reading the Steam library again: {e:#}"),
                 }
             }
         });
-        *slot = Some((folders, watcher));
+        *slot = Some((actually_watched, watcher));
     }
 
     fn require_game(&self, app_name: &str) -> Result<Arc<GameInfo>> {
@@ -1132,7 +1174,7 @@ impl Store for SteamStore {
         *self.local_users.write() = local_users;
         *self.remote_art.write() = art;
         *self.account_slots.write() = slots;
-        if self.local_enabled() || self.has_account() {
+        if self.scans_local() {
             self.scan().await?;
         }
         self.watch_libraries();
@@ -1304,6 +1346,7 @@ impl Store for SteamStore {
         self.scan().await?;
         let _ = self.refresh_missing_art().await;
         let _ = self.scan().await;
+        self.watch_libraries();
         self.bus.emit(Event::AccountChanged(Runner::Steam));
         self.bus.emit(Event::LibraryChanged(Runner::Steam));
         Ok(UserInfo {
@@ -1355,6 +1398,7 @@ impl Store for SteamStore {
             self.clear_details_cache();
         }
         self.scan().await?;
+        self.watch_libraries();
         self.bus.emit(Event::AccountChanged(Runner::Steam));
         self.bus.emit(Event::LibraryChanged(Runner::Steam));
         Ok(())
@@ -1442,7 +1486,7 @@ impl Store for SteamStore {
     /// are published even when Steam can't be reached.
     async fn refresh(&self, full: bool) -> Result<()> {
         let _one = self.refreshing.lock().await;
-        if !self.local_enabled() && !self.has_account() {
+        if !self.scans_local() {
             *self.watcher.lock() = None;
             return Ok(());
         }
@@ -1467,6 +1511,23 @@ impl Store for SteamStore {
         // A library added or removed in Steam changes what is watched.
         self.watch_libraries();
         account.map(|_| ())
+    }
+
+    async fn rescan_local(&self) -> Result<bool> {
+        if !self.scans_local() {
+            *self.watcher.lock() = None;
+            return Ok(false);
+        }
+        let found = self.library.read().found;
+        let changed = self.scan().await?;
+        if self.library.read().found != found {
+            self.bus.emit(Event::AccountChanged(Runner::Steam));
+        }
+        if changed {
+            self.bus.emit(Event::LibraryChanged(Runner::Steam));
+        }
+        self.watch_libraries();
+        Ok(changed)
     }
 
     fn games(&self) -> Vec<Arc<GameInfo>> {
@@ -1626,6 +1687,12 @@ impl Store for SteamStore {
 
     /// Opens the matching `steam://` link; Steam asks the user itself.
     async fn client_action(&self, app_name: &str, action: ClientAction) -> Result<()> {
+        if matches!(
+            action,
+            ClientAction::Install | ClientAction::Uninstall | ClientAction::Verify
+        ) {
+            self.watch_libraries();
+        }
         let link = match action {
             ClientAction::Install => ClientLink::Install,
             ClientAction::Uninstall => ClientLink::Uninstall,

@@ -385,7 +385,16 @@ impl Backend {
         let store = self
             .store(id.runner)
             .with_context(|| format!("{} is not available", id.runner.store_name()))?;
-        store.client_action(&id.app_name, action).await
+        store.client_action(&id.app_name, action).await?;
+        if matches!(
+            action,
+            irori_core::ClientAction::Install
+                | irori_core::ClientAction::Uninstall
+                | irori_core::ClientAction::Verify
+        ) {
+            self.note_client_action(id.runner, irori_core::util::unix_now());
+        }
+        Ok(())
     }
 
     pub(crate) fn installed_game(&self, id: &GameId) -> Result<Arc<GameInfo>> {

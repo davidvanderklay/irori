@@ -233,26 +233,31 @@ fn is_elf_file(path: &Path) -> bool {
 pub(crate) fn steam_installs(steam_dir: &Path, home: &Path) -> Vec<PathBuf> {
     let mut installs = vec![steam_dir.to_path_buf()];
     if cfg!(target_os = "linux") {
-        installs.extend(
-            irori_core::platform::linux_steam_dirs(home)
-                .into_iter()
-                .filter(|d| d.join("steamapps/libraryfolders.vdf").is_file()),
-        );
+        let mut seen = HashSet::new();
+        seen.insert(std::fs::canonicalize(steam_dir).unwrap_or_else(|_| steam_dir.to_path_buf()));
+        for d in irori_core::platform::linux_steam_dirs(home) {
+            let has_steam =
+                d.join("steamapps").is_dir() || d.join("config/libraryfolders.vdf").is_file();
+            if has_steam && seen.insert(std::fs::canonicalize(&d).unwrap_or_else(|_| d.clone())) {
+                installs.push(d);
+            }
+        }
     }
     installs
 }
 
 /// Each Steam install of `installs` plus every library in its
-/// `steamapps/libraryfolders.vdf`, in that order, existing ones only,
-/// without duplicates (`~/.steam/steam` is usually a link to
-/// `~/.local/share/Steam`).
+/// `steamapps/libraryfolders.vdf` or `config/libraryfolders.vdf`, in that
+/// order, existing ones only, without duplicates (`~/.steam/steam` is usually
+/// a link to `~/.local/share/Steam`).
 pub(crate) fn libraries(installs: &[PathBuf]) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     for steam_dir in installs {
         candidates.push(steam_dir.clone());
-        let list = steam_dir.join("steamapps").join("libraryfolders.vdf");
-        if let Ok(text) = std::fs::read_to_string(&list) {
-            candidates.extend(vdf::library_folders(&vdf::parse(&text)));
+        for rel in ["steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"] {
+            if let Ok(text) = std::fs::read_to_string(steam_dir.join(rel)) {
+                candidates.extend(vdf::library_folders(&vdf::parse(&text)));
+            }
         }
     }
     let mut seen = HashSet::new();
