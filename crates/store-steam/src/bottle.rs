@@ -9,6 +9,7 @@ mod detect;
 mod ops;
 mod paths;
 mod registry;
+mod runtime;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -19,14 +20,16 @@ use irori_core::{MacSteamBottleConfig, MacSteamBottleKind};
 
 pub use detect::{BottleScanRoots, DetectedBottle, detect_bottles, detect_bottles_in};
 pub use ops::{
-    bottle_command, client_link_command, create_managed_bottle, is_bottle_steam_process,
-    is_bottle_steam_running, launch_game_command, open_steam_command, select_best_mac_runtime,
-    select_runtime_for_bottle, shutdown_bottle_steam, shutdown_command, steam_exe_windows_path,
+    BOTTLE_IDLE_TIMEOUT, bottle_command, client_link_command, create_managed_bottle,
+    is_bottle_steam_process, is_bottle_steam_running, kill_bottle, launch_game_command,
+    open_steam_command, select_best_mac_runtime, select_runtime_for_bottle, shutdown_bottle_steam,
+    shutdown_command, steam_exe_windows_path, wait_bottle_idle,
 };
 pub use paths::{bottle_libraries, posix_to_windows, resolve_case_insensitive, windows_to_posix};
 pub use registry::{
-    prepare_bottle_account_for_launch, read_auto_login_user, set_auto_login_user_text,
-    switch_bottle_account, write_auto_login_user,
+    parse_reg_query_auto_login_user, prepare_bottle_account_for_launch, read_auto_login_user,
+    set_auto_login_user_text, switch_bottle_account, sync_bottle_auto_login_live,
+    write_auto_login_user,
 };
 
 /// Official Valve Windows Steam installer URL (explicit 1-click user action only).

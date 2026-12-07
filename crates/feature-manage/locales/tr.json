@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "Windows Steam şişesi seçimi temizlendi",
   "manage.steam_bottle.created_notice": "Yönetilen Windows Steam öneki oluşturuldu",
   "manage.steam_bottle.create_failed": "Yönetilen Steam öneki oluşturulamadı",
-  "manage.steam_bottle.open_failed": "Windows Steam şişede açılamadı"
+  "manage.steam_bottle.open_failed": "Windows Steam şişede açılamadı",
+  "manage.steam_bottle.kill": "Bottle’ı sonlandır",
+  "manage.steam_bottle.killed_notice": "Windows Steam bottle içindeki tüm işlemler durduruldu",
+  "manage.steam_bottle.kill_failed": "Windows Steam bottle durdurulamadı"
 }

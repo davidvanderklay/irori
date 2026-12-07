@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "Wyczyszczono wybór butelki Windows Steam",
   "manage.steam_bottle.created_notice": "Utworzono zarządzany prefiks Windows Steam",
   "manage.steam_bottle.create_failed": "Nie udało się utworzyć zarządzanego prefiksu Steam",
-  "manage.steam_bottle.open_failed": "Nie udało się otworzyć Windows Steam w butelce"
+  "manage.steam_bottle.open_failed": "Nie udało się otworzyć Windows Steam w butelce",
+  "manage.steam_bottle.kill": "Zatrzymaj bottle",
+  "manage.steam_bottle.killed_notice": "Zatrzymano wszystkie procesy w bottle Windows Steam",
+  "manage.steam_bottle.kill_failed": "Nie udało się zatrzymać bottle Windows Steam"
 }

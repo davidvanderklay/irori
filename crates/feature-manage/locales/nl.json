@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "Selectie van Windows Steam-bottle gewist",
   "manage.steam_bottle.created_notice": "Beheerde Windows Steam-prefix aangemaakt",
   "manage.steam_bottle.create_failed": "Kon de beheerde Steam-prefix niet aanmaken",
-  "manage.steam_bottle.open_failed": "Kon Windows Steam niet openen in de bottle"
+  "manage.steam_bottle.open_failed": "Kon Windows Steam niet openen in de bottle",
+  "manage.steam_bottle.kill": "Bottle stoppen",
+  "manage.steam_bottle.killed_notice": "Alle processen in de Windows Steam-bottle zijn gestopt",
+  "manage.steam_bottle.kill_failed": "Kon de Windows Steam-bottle niet stoppen"
 }

@@ -60,22 +60,17 @@ impl<'a> Cursor<'a> {
         Some(i64::from_le_bytes(bytes))
     }
 
-    fn read_cstr(&mut self) -> Option<&'a str> {
+    fn read_cstr_bytes(&mut self) -> Option<&'a [u8]> {
         let tail = self.data.get(self.pos..)?;
         let search_len = tail.len().min(MAX_STRING_BYTES);
         let nul_rel = tail.get(..search_len)?.iter().position(|&b| b == 0)?;
         let str_bytes = tail.get(..nul_rel)?;
         self.pos = self.pos.checked_add(nul_rel + 1)?;
-        std::str::from_utf8(str_bytes).ok()
+        Some(str_bytes)
     }
 
     fn read_lossy_cstr(&mut self) -> Option<Cow<'a, str>> {
-        let tail = self.data.get(self.pos..)?;
-        let search_len = tail.len().min(MAX_STRING_BYTES);
-        let nul_rel = tail.get(..search_len)?.iter().position(|&b| b == 0)?;
-        let str_bytes = tail.get(..nul_rel)?;
-        self.pos = self.pos.checked_add(nul_rel + 1)?;
-        Some(String::from_utf8_lossy(str_bytes))
+        self.read_cstr_bytes().map(String::from_utf8_lossy)
     }
 
     fn skip_wide_cstr(&mut self) -> Option<()> {
@@ -219,12 +214,12 @@ fn find_oslist(
         if type_byte == 0x08 {
             return Ok(None);
         }
-        let key: &str = match string_table {
+        let key = match string_table {
             Some(table) => {
                 let idx = usize::try_from(cur.read_u32().ok_or(())?).map_err(|_| ())?;
-                table.get(idx).ok_or(())?.as_ref()
+                Cow::Borrowed(table.get(idx).ok_or(())?.as_ref())
             }
-            None => cur.read_cstr().ok_or(())?,
+            None => cur.read_lossy_cstr().ok_or(())?,
         };
         match type_byte {
             0x00 => {
@@ -234,8 +229,9 @@ fn find_oslist(
                 }
             }
             0x01 => {
-                let val = cur.read_cstr().ok_or(())?;
+                let raw = cur.read_cstr_bytes().ok_or(())?;
                 if in_common && key.eq_ignore_ascii_case("oslist") {
+                    let val = std::str::from_utf8(raw).map_err(|_| ())?;
                     return Ok(Some(val.to_string()));
                 }
             }

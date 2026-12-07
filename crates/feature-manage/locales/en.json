@@ -1609,5 +1609,8 @@
   "manage.steam_bottle.cleared_notice": "Cleared Windows Steam bottle selection",
   "manage.steam_bottle.created_notice": "Created managed Windows Steam prefix",
   "manage.steam_bottle.create_failed": "Couldn’t create the managed Steam prefix",
-  "manage.steam_bottle.open_failed": "Couldn’t open Windows Steam in the bottle"
+  "manage.steam_bottle.open_failed": "Couldn’t open Windows Steam in the bottle",
+  "manage.steam_bottle.kill": "Kill bottle",
+  "manage.steam_bottle.killed_notice": "Stopped all processes in the Windows Steam bottle",
+  "manage.steam_bottle.kill_failed": "Couldn’t stop the Windows Steam bottle"
 }

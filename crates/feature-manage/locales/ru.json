@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "Выбор бутылки Windows Steam сброшен",
   "manage.steam_bottle.created_notice": "Управляемый префикс Windows Steam создан",
   "manage.steam_bottle.create_failed": "Не удалось создать управляемый префикс Steam",
-  "manage.steam_bottle.open_failed": "Не удалось открыть Windows Steam в бутылке"
+  "manage.steam_bottle.open_failed": "Не удалось открыть Windows Steam в бутылке",
+  "manage.steam_bottle.kill": "Завершить bottle",
+  "manage.steam_bottle.killed_notice": "Все процессы в bottle Windows Steam остановлены",
+  "manage.steam_bottle.kill_failed": "Не удалось остановить bottle Windows Steam"
 }

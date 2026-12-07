@@ -529,8 +529,8 @@ fn builds_crossover_and_managed_commands_and_selects_best_runtime() {
     assert!(pick_best_mac_runtime(&toolkit_only, Some(MacSteamBottleKind::Managed)).is_none());
     assert!(pick_best_mac_runtime(&toolkit_only, None).is_none());
 
-    // Non-CrossOver bottle commands prepend -no-cef-sandbox except for -shutdown,
-    // and never duplicate an existing -no-cef-sandbox flag.
+    // Non-CrossOver bottle commands prepend -no-cef-sandbox and CEF GPU disable
+    // flags except for -shutdown, and never duplicate existing flags.
     let managed_bottle = tmp.path().join("Prefixes/Steam");
     create_steam_bottle(&managed_bottle);
     let managed_cfg = MacSteamBottleConfig {
@@ -557,6 +557,8 @@ fn builds_crossover_and_managed_commands_and_selects_best_runtime() {
         [
             r"C:\Program Files (x86)\Steam\steam.exe",
             "-no-cef-sandbox",
+            "-cef-disable-gpu",
+            "-cef-disable-gpu-compositing",
             "-applaunch",
             "1245620"
         ]
@@ -568,7 +570,12 @@ fn builds_crossover_and_managed_commands_and_selects_best_runtime() {
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
             .collect::<Vec<_>>(),
-        [r"C:\Program Files (x86)\Steam\steam.exe", "-no-cef-sandbox"]
+        [
+            r"C:\Program Files (x86)\Steam\steam.exe",
+            "-no-cef-sandbox",
+            "-cef-disable-gpu",
+            "-cef-disable-gpu-compositing",
+        ]
     );
     let m_shutdown = shutdown_command(&managed_cfg, &app, &wine_runtime).unwrap();
     assert_eq!(
@@ -734,14 +741,15 @@ fn parses_wine_versions_and_rejects_incompatible_builds() {
     };
     assert!(check_bottle_runtime_compatibility(&cfg, &old_wine, Some("wine-8.0")).is_err());
 
-    // Wine-Crossover FOSS reports wine-8.0.1 and MUST be permitted.
+    // Wine-Crossover FOSS (23.7.1 / Wine 8.0.1) cannot boot modern Steam and is rejected.
     let crossover_foss = WineInstallation {
         bin: "/tools/Wine-Crossover-23.7.1/Contents/Resources/wine/bin/wine64".into(),
         name: "Wine-Crossover-23.7.1".into(),
         kind: WineKind::Wine,
         ..Default::default()
     };
-    assert!(check_bottle_runtime_compatibility(&cfg, &crossover_foss, Some("wine-8.0.1")).is_ok());
+    assert!(check_bottle_runtime_compatibility(&cfg, &crossover_foss, Some("wine-8.0.1")).is_err());
+    assert!(check_bottle_runtime_compatibility(&cfg, &crossover_foss, None).is_err());
 
     let wine_10 = WineInstallation {
         bin: "/tools/Wine-Staging-macOS-10.0/bin/wine64".into(),
@@ -1422,7 +1430,7 @@ fn runtime_ranking_version_parsing_and_no_cef_sandbox_edge_cases() {
     assert_eq!(parse_wine_version("Wine-Staging"), None);
     assert_eq!(parse_wine_version("wine-9.0 (Staging)"), Some((9, 0)));
 
-    // Ordering: Sikarugir > Irori Wine >= 9 > Wine-Crossover FOSS > System Wine >= 9 > Wine < 9.
+    // Ordering: Sikarugir (including WS12 engines) > Irori Wine >= 9 > System Wine >= 9 > Wine < 9 / Wine-Crossover FOSS.
     let old_irori = DiscoveredWine {
         installation: WineInstallation {
             bin: "/tools/Wine-GE-8-26/bin/wine64".into(),
@@ -1450,6 +1458,15 @@ fn runtime_ranking_version_parsing_and_no_cef_sandbox_edge_cases() {
         },
         source: WineSource::Irori,
     };
+    let ws12 = DiscoveredWine {
+        installation: WineInstallation {
+            bin: "/tools/wine/WS12WineCX24.0.7_7/bin/wine".into(),
+            name: "WS12WineCX24.0.7_7".into(),
+            kind: WineKind::Wine,
+            ..Default::default()
+        },
+        source: WineSource::Irori,
+    };
     assert_eq!(
         pick_best_mac_runtime(&[old_irori.clone(), sys_wine_10.clone()], None)
             .unwrap()
@@ -1457,13 +1474,19 @@ fn runtime_ranking_version_parsing_and_no_cef_sandbox_edge_cases() {
         "Wine 10.0"
     );
     assert_eq!(
-        pick_best_mac_runtime(&[sys_wine_10, cx_foss.clone()], None)
+        pick_best_mac_runtime(&[cx_foss.clone(), sys_wine_10.clone()], None)
             .unwrap()
             .name,
-        "Wine-Crossover-23.7.1"
+        "Wine 10.0"
+    );
+    assert_eq!(
+        pick_best_mac_runtime(&[sys_wine_10, ws12], Some(MacSteamBottleKind::Whisky))
+            .unwrap()
+            .name,
+        "WS12WineCX24.0.7_7"
     );
 
-    // Plain wine-8.0.1 on non-Crossover Wine is rejected, whereas Wine-Crossover is permitted.
+    // Wine 8.0.1 and Wine-Crossover FOSS are rejected; Wine 10 is permitted.
     let cfg = MacSteamBottleConfig {
         kind: MacSteamBottleKind::Managed,
         bottle_name: Some("Steam".into()),
@@ -1480,7 +1503,8 @@ fn runtime_ranking_version_parsing_and_no_cef_sandbox_edge_cases() {
     assert!(check_bottle_runtime_compatibility(&cfg, &plain_8_0_1, Some("wine-8.0.1")).is_err());
     assert!(check_bottle_runtime_compatibility(&cfg, &plain_8_0_1, Some("wine-10.0-rc1")).is_ok());
     assert!(
-        check_bottle_runtime_compatibility(&cfg, &cx_foss.installation, Some("wine-8.0.1")).is_ok()
+        check_bottle_runtime_compatibility(&cfg, &cx_foss.installation, Some("wine-8.0.1"))
+            .is_err()
     );
 
     // Case-insensitive -SHUTDOWN and -NO-CEF-SANDBOX handling.
@@ -1677,4 +1701,285 @@ async fn bottle_uninstall_and_install_in_bottle_error_paths() {
         opened[1].program, cx_wine,
         "linux-only must not route to bottle"
     );
+}
+
+#[test]
+fn parses_reg_query_auto_login_and_skips_non_utf8_unrelated_appinfo_strings() {
+    let sample = "\r\nHKEY_CURRENT_USER\\Software\\Valve\\Steam\r\n    AutoLoginUser    REG_SZ    bob_alt\r\n";
+    assert_eq!(
+        parse_reg_query_auto_login_user(sample).as_deref(),
+        Some("bob_alt")
+    );
+    assert_eq!(
+        parse_reg_query_auto_login_user("    autologinuser\treg_sz\talice with spaces\n")
+            .as_deref(),
+        Some("alice with spaces")
+    );
+    assert_eq!(
+        parse_reg_query_auto_login_user("    AutoLoginUser    REG_SZ    \n"),
+        None
+    );
+    assert_eq!(parse_reg_query_auto_login_user("ERROR: not found\n"), None);
+
+    // Non-UTF-8 string in an unrelated field before common.oslist must not abort v27 parsing.
+    let mut vdf = Vec::new();
+    vdf.push(0x00);
+    vdf.extend_from_slice(b"appinfo\0");
+    vdf.push(0x00);
+    vdf.extend_from_slice(b"common\0");
+    vdf.push(0x01);
+    vdf.extend_from_slice(b"name\0");
+    vdf.extend_from_slice(b"Caf\xe9\0");
+    vdf.push(0x01);
+    vdf.extend_from_slice(b"oslist\0");
+    vdf.extend_from_slice(b"windows\0");
+    vdf.extend_from_slice(&[0x08, 0x08, 0x08]);
+
+    let mut raw = Vec::new();
+    raw.extend_from_slice(&0x0756_4427u32.to_le_bytes());
+    raw.extend_from_slice(&1u32.to_le_bytes());
+    raw.extend_from_slice(&99u32.to_le_bytes());
+    raw.extend_from_slice(&((40 + vdf.len()) as u32).to_le_bytes());
+    raw.extend_from_slice(&[0u8; 40]);
+    raw.extend_from_slice(&vdf);
+    raw.extend_from_slice(&0u32.to_le_bytes());
+    assert_eq!(
+        super::appinfo::parse_appinfo_oslist(&raw, 99).as_deref(),
+        Some("windows")
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn wait_bottle_idle_drains_cleanly_and_times_out_when_busy() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let bottle = tmp.path().join("IdleBottle");
+    create_steam_bottle(&bottle);
+    let bin_dir = tmp.path().join("wine/bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let fake_wine = bin_dir.join("wine");
+    let fake_server = bin_dir.join("wineserver");
+    let wait_log = tmp.path().join("wait.log");
+    std::fs::write(&fake_wine, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::write(
+        &fake_server,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> \"{}\"\nexit 0\n",
+            wait_log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_wine, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&fake_server, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let cfg = MacSteamBottleConfig {
+        kind: MacSteamBottleKind::Managed,
+        bottle_name: Some("Steam".into()),
+        prefix_path: bottle.clone(),
+        wine_bin: Some(fake_wine.clone()),
+        enabled: true,
+    };
+    let app = AppSettings::default();
+    assert!(
+        wait_bottle_idle(&cfg, &app, Duration::from_secs(5))
+            .await
+            .unwrap()
+    );
+    assert_eq!(std::fs::read_to_string(&wait_log).unwrap().trim(), "-w");
+
+    // A hung wineserver must error promptly within the timeout.
+    std::fs::write(&fake_server, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&fake_server, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let err = wait_bottle_idle(&cfg, &app, Duration::from_millis(200))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("did not go idle"), "{err:#}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn sync_bottle_auto_login_live_writes_on_mismatch_and_skips_when_current() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let bottle = tmp.path().join("LiveRegBottle");
+    create_steam_bottle(&bottle);
+    let bin_dir = tmp.path().join("wine/bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let state_file = tmp.path().join("live_autologin.txt");
+    let add_log = tmp.path().join("reg_add.log");
+    let fake_wine = bin_dir.join("wine");
+    std::fs::write(
+        &fake_wine,
+        format!(
+            r#"#!/bin/sh
+STATE="{state}"
+ADD_LOG="{log}"
+if [ "$1" = "reg" ] && [ "$2" = "query" ]; then
+  if [ -f "$STATE" ]; then
+    VAL=$(cat "$STATE")
+    printf 'HKEY_CURRENT_USER\Software\Valve\Steam\n    AutoLoginUser    REG_SZ    %s\n' "$VAL"
+    exit 0
+  fi
+  exit 1
+fi
+if [ "$1" = "reg" ] && [ "$2" = "add" ]; then
+  echo "$*" >> "$ADD_LOG"
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = "/d" ]; then
+      printf '%s' "$2" > "$STATE"
+      exit 0
+    fi
+    shift
+  done
+  exit 1
+fi
+exit 1
+"#,
+            state = state_file.display(),
+            log = add_log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_wine, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let cfg = MacSteamBottleConfig {
+        kind: MacSteamBottleKind::Managed,
+        bottle_name: Some("Steam".into()),
+        prefix_path: bottle,
+        wine_bin: Some(fake_wine),
+        enabled: true,
+    };
+    let app = AppSettings::default();
+
+    // Absent live value -> runs `reg add`, verifies, returns Ok(true).
+    assert!(
+        sync_bottle_auto_login_live(&cfg, &app, "bob_alt")
+            .await
+            .unwrap()
+    );
+    assert_eq!(std::fs::read_to_string(&state_file).unwrap(), "bob_alt");
+    assert_eq!(
+        std::fs::read_to_string(&add_log).unwrap().lines().count(),
+        1
+    );
+
+    // Already matching live value -> no `reg add`, returns Ok(false).
+    assert!(
+        !sync_bottle_auto_login_live(&cfg, &app, "bob_alt")
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&add_log).unwrap().lines().count(),
+        1
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn prepare_bottle_account_for_launch_drains_server_and_syncs_disk_and_live_registry() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let bottle = tmp.path().join("EndToEndBottle");
+    let steam_dir = create_steam_bottle(&bottle);
+    std::fs::write(
+        bottle.join("user.reg"),
+        "WINE REGISTRY Version 2\n\n[Software\\\\Valve\\\\Steam] 1\n\"AutoLoginUser\"=\"alice_main\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(steam_dir.join("config")).unwrap();
+    std::fs::write(
+        steam_dir.join("config/loginusers.vdf"),
+        r#""users"
+{
+	"76561198000000001"
+	{
+		"AccountName"		"alice_main"
+		"PersonaName"		"Alice"
+		"RememberPassword"		"1"
+		"AllowAutoLogin"		"1"
+		"AutoLogin"		"1"
+		"MostRecent"		"1"
+		"Timestamp"		"1700000000"
+	}
+	"76561198000000002"
+	{
+		"AccountName"		"bob_alt"
+		"PersonaName"		"Bob"
+		"RememberPassword"		"1"
+		"AllowAutoLogin"		"1"
+		"AutoLogin"		"0"
+		"MostRecent"		"0"
+		"Timestamp"		"1690000000"
+	}
+}
+"#,
+    )
+    .unwrap();
+
+    let bin_dir = tmp.path().join("wine/bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let state_file = tmp.path().join("live_state.txt");
+    let server_log = tmp.path().join("server.log");
+    std::fs::write(&state_file, "alice_main").unwrap();
+    let fake_wine = bin_dir.join("wine");
+    let fake_server = bin_dir.join("wineserver");
+    std::fs::write(
+        &fake_server,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> \"{}\"\nexit 0\n",
+            server_log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        &fake_wine,
+        format!(
+            r#"#!/bin/sh
+STATE="{state}"
+if [ "$1" = "reg" ] && [ "$2" = "query" ]; then
+  VAL=$(cat "$STATE")
+  printf 'HKEY_CURRENT_USER\Software\Valve\Steam\n    AutoLoginUser    REG_SZ    %s\n' "$VAL"
+  exit 0
+fi
+if [ "$1" = "reg" ] && [ "$2" = "add" ]; then
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = "/d" ]; then
+      printf '%s' "$2" > "$STATE"
+      exit 0
+    fi
+    shift
+  done
+fi
+exit 1
+"#,
+            state = state_file.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_wine, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&fake_server, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let cfg = MacSteamBottleConfig {
+        kind: MacSteamBottleKind::Managed,
+        bottle_name: Some("Steam".into()),
+        prefix_path: bottle.clone(),
+        wine_bin: Some(fake_wine),
+        enabled: true,
+    };
+    let app = AppSettings::default();
+
+    let switched = prepare_bottle_account_for_launch(&cfg, &app, "76561198000000002", false)
+        .await
+        .unwrap();
+    assert!(switched);
+    assert_eq!(std::fs::read_to_string(&server_log).unwrap().trim(), "-w");
+    let reg_disk = std::fs::read_to_string(bottle.join("user.reg")).unwrap();
+    assert_eq!(read_auto_login_user(&reg_disk).as_deref(), Some("bob_alt"));
+    assert_eq!(std::fs::read_to_string(&state_file).unwrap(), "bob_alt");
 }

@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "Windows Steam ボトルの選択を解除しました",
   "manage.steam_bottle.created_notice": "管理対象の Windows Steam プレフィックスを作成しました",
   "manage.steam_bottle.create_failed": "管理対象の Steam プレフィックスを作成できませんでした",
-  "manage.steam_bottle.open_failed": "ボトル内の Windows Steam を開けませんでした"
+  "manage.steam_bottle.open_failed": "ボトル内の Windows Steam を開けませんでした",
+  "manage.steam_bottle.kill": "ボトルを強制終了",
+  "manage.steam_bottle.killed_notice": "Windows Steam ボトル内のすべてのプロセスを停止しました",
+  "manage.steam_bottle.kill_failed": "Windows Steam ボトルを停止できませんでした"
 }

@@ -36,7 +36,7 @@ impl SteamStore {
         let cfg = self
             .active_mac_bottle_config()
             .context("No Windows Steam bottle is configured")?;
-        let runtime = super::select_runtime_for_bottle(&app, &cfg)?;
+        let runtime = super::ops::select_runtime_for_bottle_async(&app, &cfg).await?;
         super::ops::validate_bottle_runtime(&cfg, &runtime).await?;
         let cmd = super::open_steam_command(&cfg, &app, &runtime)?;
         self.opener
@@ -53,6 +53,16 @@ impl SteamStore {
             .active_mac_bottle_config()
             .context("No Windows Steam bottle is configured")?;
         super::shutdown_bottle_steam(&cfg, &app).await
+    }
+
+    /// Force-stop every Wine process inside the configured macOS Steam bottle
+    /// (`wineserver -k`), never affecting native macOS Steam.
+    pub async fn kill_mac_bottle(&self) -> Result<()> {
+        let app = (self.settings)();
+        let cfg = self
+            .active_mac_bottle_config()
+            .context("No Windows Steam bottle is configured")?;
+        super::kill_bottle(&cfg, &app).await
     }
 
     /// Explicitly download `SteamSetup.exe` and install Windows Steam into a
@@ -120,9 +130,9 @@ impl SteamStore {
         )?;
         self.prepare_bottle_for_action(&cfg, &app_settings, app_name)
             .await?;
-        let runtime = super::select_runtime_for_bottle(&app_settings, &cfg)?;
+        let runtime = super::ops::select_runtime_for_bottle_async(&app_settings, &cfg).await?;
         super::ops::validate_bottle_runtime(&cfg, &runtime).await?;
-        client::bottle_launch_commands(&cfg, &app_settings, app_name, args)
+        client::bottle_launch_commands(&cfg, &app_settings, &runtime, app_name, args)
     }
 
     fn cached_os_playtime(&self, app_name: &str) -> Option<(u64, u64)> {
@@ -222,9 +232,9 @@ impl SteamStore {
             self.prepare_bottle_for_action(&cfg, &app_settings, app_name)
                 .await?;
         }
-        let runtime = super::select_runtime_for_bottle(&app_settings, &cfg)?;
+        let runtime = super::ops::select_runtime_for_bottle_async(&app_settings, &cfg).await?;
         super::ops::validate_bottle_runtime(&cfg, &runtime).await?;
-        let commands = client::bottle_link_commands(&cfg, &app_settings, url)?;
+        let commands = client::bottle_link_commands(&cfg, &app_settings, &runtime, url)?;
         self.opener
             .hand_over(commands)
             .await
@@ -241,10 +251,10 @@ impl SteamStore {
         let app_settings = (self.settings)();
         self.prepare_bottle_for_action(&cfg, &app_settings, app_name)
             .await?;
-        let runtime = super::select_runtime_for_bottle(&app_settings, &cfg)?;
+        let runtime = super::ops::select_runtime_for_bottle_async(&app_settings, &cfg).await?;
         super::ops::validate_bottle_runtime(&cfg, &runtime).await?;
         let url = client::ClientLink::Install.url(app_name);
-        let commands = client::bottle_link_commands(&cfg, &app_settings, &url)?;
+        let commands = client::bottle_link_commands(&cfg, &app_settings, &runtime, &url)?;
         self.opener
             .hand_over(commands)
             .await

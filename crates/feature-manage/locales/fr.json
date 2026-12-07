@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "Sélection de la bouteille Steam Windows effacée",
   "manage.steam_bottle.created_notice": "Préfixe Steam Windows géré créé",
   "manage.steam_bottle.create_failed": "Impossible de créer le préfixe Steam géré",
-  "manage.steam_bottle.open_failed": "Impossible d’ouvrir Steam Windows dans la bouteille"
+  "manage.steam_bottle.open_failed": "Impossible d’ouvrir Steam Windows dans la bouteille",
+  "manage.steam_bottle.kill": "Arrêter la bottle",
+  "manage.steam_bottle.killed_notice": "Tous les processus de la bottle Steam Windows ont été arrêtés",
+  "manage.steam_bottle.kill_failed": "Impossible d’arrêter la bottle Steam Windows"
 }

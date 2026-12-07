@@ -596,10 +596,16 @@ pub(crate) fn server_for(wine: &WineInstallation, prefix: &Path) -> (Option<Path
 
 fn server_command(server: PathBuf, kind: WineKind, prefix: &Path) -> CommandSpec {
     if kind == WineKind::Crossover {
-        CommandSpec::new(server).env(
+        let mut spec = CommandSpec::new(server).env(
             "CX_BOTTLE",
             prefix.file_name().unwrap_or_default().to_string_lossy(),
-        )
+        );
+        if let Some(bottles) = prefix.parent()
+            && !bottles.as_os_str().is_empty()
+        {
+            spec = spec.env("CX_BOTTLE_PATH", bottles.to_string_lossy());
+        }
+        spec
     } else {
         CommandSpec::new(server).env("WINEPREFIX", prefix.to_string_lossy())
     }
@@ -618,6 +624,17 @@ pub async fn kill(wine: &WineInstallation, prefix: &Path) -> Result<()> {
     }
 }
 
+/// Outcome of waiting for a Wine prefix's `wineserver` to drain within a timeout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrefixWaitOutcome {
+    /// `wineserver -w` exited cleanly (or the prefix directory does not exist).
+    Idle,
+    /// `wineserver -w` did not finish before the timeout and was terminated.
+    TimedOut,
+    /// No `wineserver` binary was found for this Wine build.
+    NoServer,
+}
+
 /// Wait until every process of a prefix exited (`wineserver -w`).
 pub async fn wait(wine: &WineInstallation, prefix: &Path) -> Result<()> {
     let (server, real_prefix) = server_for(wine, prefix);
@@ -630,6 +647,35 @@ pub async fn wait(wine: &WineInstallation, prefix: &Path) -> Result<()> {
     let spec = server_command(server, wine.kind, &real_prefix).arg("-w");
     process::run(&spec, RunOptions::default()).await?;
     Ok(())
+}
+
+/// Wait up to `timeout` for every process of `prefix` to exit (`wineserver -w`),
+/// terminating the waiting `wineserver -w` child cleanly if `timeout` elapses.
+pub async fn wait_with_timeout(
+    wine: &WineInstallation,
+    prefix: &Path,
+    timeout: Duration,
+) -> Result<PrefixWaitOutcome> {
+    let (server, real_prefix) = server_for(wine, prefix);
+    let Some(server) = server else {
+        return Ok(PrefixWaitOutcome::NoServer);
+    };
+    if !real_prefix.is_dir() {
+        return Ok(PrefixWaitOutcome::Idle);
+    }
+    let spec = server_command(server, wine.kind, &real_prefix).arg("-w");
+    let (res, timed_out) = process::run_with_timeout(&spec, RunOptions::default(), timeout).await?;
+    if timed_out {
+        return Ok(PrefixWaitOutcome::TimedOut);
+    }
+    if !res.success() {
+        let detail = res.stderr.trim();
+        if detail.is_empty() {
+            bail!("wineserver -w exited with status {:?}", res.code);
+        }
+        bail!("wineserver -w failed: {detail}");
+    }
+    Ok(PrefixWaitOutcome::Idle)
 }
 
 #[cfg(test)]

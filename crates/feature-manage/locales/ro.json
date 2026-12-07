@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "Selecția sticlei Steam pentru Windows a fost ștearsă",
   "manage.steam_bottle.created_notice": "Prefix Steam pentru Windows gestionat creat",
   "manage.steam_bottle.create_failed": "Nu s-a putut crea prefixul Steam gestionat",
-  "manage.steam_bottle.open_failed": "Nu s-a putut deschide Windows Steam în sticlă"
+  "manage.steam_bottle.open_failed": "Nu s-a putut deschide Windows Steam în sticlă",
+  "manage.steam_bottle.kill": "Oprește bottle",
+  "manage.steam_bottle.killed_notice": "Toate procesele din bottle-ul Windows Steam au fost oprite",
+  "manage.steam_bottle.kill_failed": "Nu s-a putut opri bottle-ul Windows Steam"
 }

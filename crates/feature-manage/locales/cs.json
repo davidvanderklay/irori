@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "Výběr lahve Windows Steam byl vymazán",
   "manage.steam_bottle.created_notice": "Spravovaný prefix Windows Steam byl vytvořen",
   "manage.steam_bottle.create_failed": "Nepodařilo se vytvořit spravovaný Steam prefix",
-  "manage.steam_bottle.open_failed": "Nepodařilo se otevřít Windows Steam v lahvi"
+  "manage.steam_bottle.open_failed": "Nepodařilo se otevřít Windows Steam v lahvi",
+  "manage.steam_bottle.kill": "Ukončit bottle",
+  "manage.steam_bottle.killed_notice": "Všechny procesy ve Windows Steam bottle byly zastaveny",
+  "manage.steam_bottle.kill_failed": "Windows Steam bottle se nepodařilo zastavit"
 }

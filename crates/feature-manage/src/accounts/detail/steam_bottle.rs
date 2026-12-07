@@ -229,6 +229,36 @@ impl AccountsView {
         .detach();
     }
 
+    /// Force-stop every Wine process inside the configured Windows Steam bottle
+    /// (`wineserver -k`), never touching native macOS Steam.
+    fn kill_steam_bottle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.steam_bottle_killing {
+            return;
+        }
+        let Some(steam) = crate::steam_library::steam_store(cx) else {
+            return;
+        };
+        self.steam_bottle_killing = true;
+        cx.notify();
+        let task = irori_ui::run(cx, async move { steam.kill_mac_bottle().await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.steam_bottle_killing = false;
+                match result {
+                    Ok(()) => {
+                        notify_success(t("manage.steam_bottle.killed_notice"), window, cx);
+                    }
+                    Err(e) => {
+                        notify_error(t("manage.steam_bottle.kill_failed"), &e, window, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Render the macOS "Windows Steam bottle" card in `Stores > Steam`.
     pub(super) fn render_steam_bottle_card(
         &self,
@@ -252,6 +282,7 @@ impl AccountsView {
         let rows = build_bottle_rows(&self.steam_bottles, active);
         let creating = self.steam_bottle_creating;
         let opening = self.steam_bottle_opening;
+        let killing = self.steam_bottle_killing;
 
         let open_btn = has_active.then(|| {
             Button::new("steam-bottle-open")
@@ -262,8 +293,21 @@ impl AccountsView {
                 .icon(IconName::ExternalLink)
                 .label(t("manage.steam_bottle.open"))
                 .loading(opening)
-                .disabled(opening || creating)
+                .disabled(opening || creating || killing)
                 .on_click(cx.listener(|this, _, window, cx| this.open_steam_bottle(window, cx)))
+        });
+
+        let kill_btn = has_active.then(|| {
+            Button::new("steam-bottle-kill")
+                .debug_selector(|| "steam-bottle-kill".into())
+                .small()
+                .outline()
+                .rounded(PILL)
+                .icon(IconName::X)
+                .label(t("manage.steam_bottle.kill"))
+                .loading(killing)
+                .disabled(killing || creating)
+                .on_click(cx.listener(|this, _, window, cx| this.kill_steam_bottle(window, cx)))
         });
 
         let create_btn = {
@@ -463,6 +507,7 @@ impl AccountsView {
                             .items_center()
                             .gap_2()
                             .children(open_btn)
+                            .children(kill_btn)
                             .child(create_btn)
                             .child(rescan_btn),
                     ),

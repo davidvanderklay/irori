@@ -239,12 +239,12 @@ fn run_link(app_id: &str, args: &[String]) -> String {
 pub(crate) fn bottle_launch_commands(
     config: &irori_core::MacSteamBottleConfig,
     app: &irori_core::AppSettings,
+    runtime: &irori_core::WineInstallation,
     app_id: &str,
     args: &[String],
 ) -> Result<Vec<CommandSpec>> {
-    let runtime = crate::bottle::select_runtime_for_bottle(app, config)?;
     Ok(vec![crate::bottle::launch_game_command(
-        config, app, &runtime, app_id, args,
+        config, app, runtime, app_id, args,
     )?])
 }
 
@@ -253,11 +253,11 @@ pub(crate) fn bottle_launch_commands(
 pub(crate) fn bottle_link_commands(
     config: &irori_core::MacSteamBottleConfig,
     app: &irori_core::AppSettings,
+    runtime: &irori_core::WineInstallation,
     url: &str,
 ) -> Result<Vec<CommandSpec>> {
-    let runtime = crate::bottle::select_runtime_for_bottle(app, config)?;
     Ok(vec![crate::bottle::client_link_command(
-        config, app, &runtime, url,
+        config, app, runtime, url,
     )?])
 }
 

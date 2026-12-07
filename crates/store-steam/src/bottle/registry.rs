@@ -4,14 +4,18 @@
 //! files and read-back verification.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use irori_core::process::{self, RunOptions};
 use irori_core::{AppSettings, MacSteamBottleConfig, json_store};
 use irori_runtime::vdf::{self, Vdf};
 
 use super::steam_dir_in_bottle;
 
 const STEAM_REG_SECTION: &str = r"[Software\\Valve\\Steam";
+const STEAM_HKCU_KEY: &str = r"HKCU\Software\Valve\Steam";
+const LIVE_REG_TIMEOUT: Duration = Duration::from_secs(15);
 
 fn user_reg_file(bottle_prefix: &Path) -> PathBuf {
     bottle_prefix.join("user.reg")
@@ -280,10 +284,118 @@ pub fn switch_bottle_account(bottle_prefix: &Path, target_steamid: &str, now: u6
     Ok(vdf_changed || reg_changed)
 }
 
+/// Parse the `AutoLoginUser` value from `reg.exe query` stdout.
+pub fn parse_reg_query_auto_login_user(output: &str) -> Option<String> {
+    for line in output.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed
+            .get(..13)
+            .filter(|p| p.eq_ignore_ascii_case("AutoLoginUser"))
+            .and_then(|_| trimmed.get(13..))
+        else {
+            continue;
+        };
+        if !rest.starts_with(char::is_whitespace) {
+            continue;
+        }
+        let after_key = rest.trim_start();
+        let Some(after_type) = after_key
+            .get(..6)
+            .filter(|t| t.eq_ignore_ascii_case("REG_SZ"))
+            .and_then(|_| after_key.get(6..))
+        else {
+            continue;
+        };
+        if !after_type.is_empty() && !after_type.starts_with(char::is_whitespace) {
+            continue;
+        }
+        let value = after_type.trim();
+        return (!value.is_empty()).then(|| value.to_string());
+    }
+    None
+}
+
+/// Synchronize `HKCU\Software\Valve\Steam\AutoLoginUser` through the bottle's
+/// live `reg.exe` so the switch takes effect even if `wineserver` outlived the
+/// idle check. Returns `Ok(false)` when the live value already matches
+/// `account_name`, or `Ok(true)` after writing and verifying the update.
+pub async fn sync_bottle_auto_login_live(
+    config: &MacSteamBottleConfig,
+    app: &AppSettings,
+    account_name: &str,
+) -> Result<bool> {
+    if account_name.is_empty()
+        || account_name.trim() != account_name
+        || account_name.chars().any(char::is_control)
+    {
+        bail!("Invalid Steam account name for AutoLoginUser");
+    }
+    let runtime = super::ops::select_runtime_for_bottle_async(app, config).await?;
+    let query_args = [
+        "query".to_string(),
+        STEAM_HKCU_KEY.to_string(),
+        "/v".to_string(),
+        "AutoLoginUser".to_string(),
+    ];
+    let query_cmd =
+        super::ops::bottle_program_command(config, app, &runtime, "reg".into(), &query_args)?;
+    let (query_res, query_timed_out) =
+        process::run_with_timeout(&query_cmd, RunOptions::default(), LIVE_REG_TIMEOUT)
+            .await
+            .context("running reg query for AutoLoginUser failed")?;
+    if query_timed_out {
+        bail!("reg query for AutoLoginUser timed out");
+    }
+    if query_res.success()
+        && parse_reg_query_auto_login_user(&query_res.stdout).as_deref() == Some(account_name)
+    {
+        return Ok(false);
+    }
+
+    let add_args = [
+        "add".to_string(),
+        STEAM_HKCU_KEY.to_string(),
+        "/v".to_string(),
+        "AutoLoginUser".to_string(),
+        "/t".to_string(),
+        "REG_SZ".to_string(),
+        "/d".to_string(),
+        account_name.to_string(),
+        "/f".to_string(),
+    ];
+    let add_cmd =
+        super::ops::bottle_program_command(config, app, &runtime, "reg".into(), &add_args)?;
+    let (add_res, add_timed_out) =
+        process::run_with_timeout(&add_cmd, RunOptions::default(), LIVE_REG_TIMEOUT)
+            .await
+            .context("running reg add for AutoLoginUser failed")?;
+    if add_timed_out {
+        bail!("reg add for AutoLoginUser timed out");
+    }
+    if !add_res.success() {
+        bail!("reg add for AutoLoginUser exited with {:?}", add_res.code);
+    }
+
+    let (verify_res, verify_timed_out) =
+        process::run_with_timeout(&query_cmd, RunOptions::default(), LIVE_REG_TIMEOUT)
+            .await
+            .context("verifying live AutoLoginUser via reg query failed")?;
+    if verify_timed_out {
+        bail!("reg query verification for AutoLoginUser timed out");
+    }
+    if !verify_res.success()
+        || parse_reg_query_auto_login_user(&verify_res.stdout).as_deref() != Some(account_name)
+    {
+        bail!("live registry read-back verification for AutoLoginUser failed");
+    }
+    Ok(true)
+}
+
 /// Prepare a Windows Steam bottle to launch a game as `target_steamid`:
 /// if the target account is remembered in the bottle's `loginusers.vdf` and is
 /// not already active, shuts down ONLY the bottle's Windows Steam (never native
-/// macOS Steam) and updates both `loginusers.vdf` and `user.reg`.
+/// macOS Steam), waits for the bottle's `wineserver` to drain, updates both
+/// `loginusers.vdf` and `user.reg`, and syncs `AutoLoginUser` via live `reg.exe`.
 pub async fn prepare_bottle_account_for_launch(
     config: &MacSteamBottleConfig,
     app: &AppSettings,
@@ -353,11 +465,39 @@ pub async fn prepare_bottle_account_for_launch(
         super::ops::shutdown_bottle_steam(config, app).await?;
     }
 
+    // `user.reg` is cached in memory by `wineserver`: edits made while it is
+    // alive are invisible to the next Steam startup and can be overwritten on
+    // flush, so drain the bottle before touching `user.reg` on disk.
+    match super::ops::wait_bottle_idle(config, app, super::ops::BOTTLE_IDLE_TIMEOUT).await {
+        Ok(true) => tracing::debug!(
+            "bottle {} idle; switching registry on disk",
+            config.display_label()
+        ),
+        Ok(false) => tracing::warn!(
+            "could not confirm bottle {} idle (no Wine runtime or wineserver); user.reg edit may wait for wineserver exit",
+            config.display_label()
+        ),
+        Err(e) => return Err(e),
+    }
+
     let now = irori_core::util::unix_now();
     let target_id = target_user.steamid.clone();
-    let changed =
+    let mut changed =
         tokio::task::spawn_blocking(move || switch_bottle_account(&prefix, &target_id, now))
             .await??;
+
+    // Also sync `AutoLoginUser` through live `reg.exe` when a runtime resolves,
+    // fail-open so the verified on-disk edit stands if `reg.exe` is unavailable.
+    if !target_user.account_name.is_empty()
+        && super::ops::select_runtime_for_bottle_async(app, config)
+            .await
+            .is_ok()
+    {
+        match sync_bottle_auto_login_live(config, app, &target_user.account_name).await {
+            Ok(changed_live) => changed = changed || changed_live,
+            Err(e) => tracing::warn!("live registry sync failed ({e:#}); file edit stands"),
+        }
+    }
 
     if changed {
         tracing::info!(

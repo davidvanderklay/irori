@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "Auswahl der Windows-Steam-Flasche aufgehoben",
   "manage.steam_bottle.created_notice": "Verwaltetes Windows-Steam-Präfix erstellt",
   "manage.steam_bottle.create_failed": "Das verwaltete Steam-Präfix konnte nicht erstellt werden",
-  "manage.steam_bottle.open_failed": "Windows-Steam konnte in der Flasche nicht geöffnet werden"
+  "manage.steam_bottle.open_failed": "Windows-Steam konnte in der Flasche nicht geöffnet werden",
+  "manage.steam_bottle.kill": "Bottle beenden",
+  "manage.steam_bottle.killed_notice": "Alle Prozesse in der Windows-Steam-Bottle wurden beendet",
+  "manage.steam_bottle.kill_failed": "Die Windows-Steam-Bottle konnte nicht beendet werden"
 }

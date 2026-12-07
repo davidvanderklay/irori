@@ -115,9 +115,9 @@ pub fn detect_bottles_in(roots: &BottleScanRoots) -> Vec<DetectedBottle> {
             let metadata = dir_path.join("Metadata.plist");
             let name = irori_runtime::locations::whisky_bottle_name(&metadata).unwrap_or(dir_name);
             let wine_bin = roots
-                .whisky_wine
+                .managed_wine
                 .clone()
-                .or_else(|| roots.managed_wine.clone());
+                .or_else(|| roots.whisky_wine.clone());
             if let Some(bottle) = probe_bottle(
                 MacSteamBottleKind::Whisky,
                 name,

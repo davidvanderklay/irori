@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "已清除 Windows Steam 容器选择",
   "manage.steam_bottle.created_notice": "已创建托管 Windows Steam 前缀",
   "manage.steam_bottle.create_failed": "无法创建托管 Steam 前缀",
-  "manage.steam_bottle.open_failed": "无法在容器中打开 Windows Steam"
+  "manage.steam_bottle.open_failed": "无法在容器中打开 Windows Steam",
+  "manage.steam_bottle.kill": "终止容器",
+  "manage.steam_bottle.killed_notice": "已停止 Windows Steam 容器中的所有进程",
+  "manage.steam_bottle.kill_failed": "无法停止 Windows Steam 容器"
 }

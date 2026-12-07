@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "Se quitó la selección de botella de Steam para Windows",
   "manage.steam_bottle.created_notice": "Se creó el prefijo gestionado de Steam para Windows",
   "manage.steam_bottle.create_failed": "No se pudo crear el prefijo de Steam gestionado",
-  "manage.steam_bottle.open_failed": "No se pudo abrir Steam para Windows en la botella"
+  "manage.steam_bottle.open_failed": "No se pudo abrir Steam para Windows en la botella",
+  "manage.steam_bottle.kill": "Detener bottle",
+  "manage.steam_bottle.killed_notice": "Se detuvieron todos los procesos de la bottle de Steam para Windows",
+  "manage.steam_bottle.kill_failed": "No se pudo detener la bottle de Steam para Windows"
 }

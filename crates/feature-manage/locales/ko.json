@@ -1409,5 +1409,8 @@
   "manage.steam_bottle.cleared_notice": "Windows Steam 보틀 선택을 해제했습니다",
   "manage.steam_bottle.created_notice": "관리되는 Windows Steam 접두사를 만들었습니다",
   "manage.steam_bottle.create_failed": "관리되는 Steam 접두사를 만들지 못했습니다",
-  "manage.steam_bottle.open_failed": "보틀에서 Windows Steam을 열지 못했습니다"
+  "manage.steam_bottle.open_failed": "보틀에서 Windows Steam을 열지 못했습니다",
+  "manage.steam_bottle.kill": "보틀 강제 종료",
+  "manage.steam_bottle.killed_notice": "Windows Steam 보틀의 모든 프로세스를 중지했습니다",
+  "manage.steam_bottle.kill_failed": "Windows Steam 보틀을 중지할 수 없습니다"
 }
